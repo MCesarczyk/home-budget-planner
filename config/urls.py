@@ -14,6 +14,7 @@ Including another URLconf
     1. Import the include() function: from django.urls import include, path
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
+
 from django.contrib import admin
 from django.urls import include, path
 from drf_spectacular.views import (
@@ -31,6 +32,7 @@ from transactions.views import (
     TransactionViewSet,
 )
 from wallets.views import AccountViewSet, PurposeViewSet
+from wishlist.views import WishlistItemViewSet, WishlistView
 
 router = DefaultRouter()
 router.register("purposes", PurposeViewSet)
@@ -39,21 +41,23 @@ router.register("categories", CategoryViewSet)
 router.register("subcategories", SubcategoryViewSet)
 router.register("transactions", TransactionViewSet, basename="transaction")
 router.register("budget-plans", BudgetPlanViewSet, basename="budget-plan")
+router.register("wishlist-items", WishlistItemViewSet, basename="wishlist-item")
 
 # All API surface lives under a version prefix (URL-path versioning). A future
 # breaking revision mounts a parallel `api/v2/` include; `api/v1/` keeps working.
 v1_patterns = [
-    path('health/', HealthView.as_view(), name='health'),
-    path('auth/', include('authn.urls')),
-    path('reports/', include('reports.urls')),
+    path("health/", HealthView.as_view(), name="health"),
+    path("auth/", include("authn.urls")),
+    path("reports/", include("reports.urls")),
+    path("wishlist/", WishlistView.as_view(), name="wishlist"),
     # OpenAPI schema + interactive docs (describe this version).
-    path('schema/', SpectacularAPIView.as_view(), name='schema'),
-    path('docs/', SpectacularSwaggerView.as_view(url_name='schema'), name='swagger-ui'),
-    path('redoc/', SpectacularRedocView.as_view(url_name='schema'), name='redoc'),
-    path('', include(router.urls)),
+    path("schema/", SpectacularAPIView.as_view(), name="schema"),
+    path("docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
+    path("redoc/", SpectacularRedocView.as_view(url_name="schema"), name="redoc"),
+    path("", include(router.urls)),
 ]
 
 urlpatterns = [
-    path('admin/', admin.site.urls),
-    path('api/v1/', include(v1_patterns)),
+    path("admin/", admin.site.urls),
+    path("api/v1/", include(v1_patterns)),
 ]

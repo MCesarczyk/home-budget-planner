@@ -134,3 +134,52 @@ class PurposeProgressSerializer(serializers.Serializer):
 
 class PurposesReportSerializer(serializers.Serializer):
     purposes = PurposeProgressSerializer(many=True)
+
+
+# --- Wishlist fund schedule --------------------------------------------------
+class WishlistPurposeSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+    current_amount = serializers.DecimalField(**_MONEY)
+
+
+class WishlistAmountsSerializer(serializers.Serializer):
+    need = serializers.DecimalField(**_MONEY)
+    want = serializers.DecimalField(**_MONEY)
+    total = serializers.DecimalField(**_MONEY)
+
+
+class WishlistMonthSerializer(serializers.Serializer):
+    month = serializers.DateField()
+    opening = serializers.DecimalField(**_MONEY)
+    deposit = serializers.DecimalField(**_MONEY)
+    # Real money taken out of the fund (current month only; 0 when planned).
+    withdrawn = serializers.DecimalField(**_MONEY)
+    # Unbought items due this month, by kind.
+    need = serializers.DecimalField(**_MONEY)
+    want = serializers.DecimalField(**_MONEY)
+    outflow = serializers.DecimalField(**_MONEY)
+    closing = serializers.DecimalField(**_MONEY)
+    # True for the current month (actuals), false for planned months.
+    is_actual = serializers.BooleanField()
+
+
+class WishlistReportItemSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+    month = serializers.DateField()
+    amount = serializers.DecimalField(**_MONEY)
+    kind = serializers.CharField()
+    note = serializers.CharField(allow_blank=True)
+    is_bought = serializers.BooleanField()
+    # Unbought and dated before the current month — rolled into it.
+    is_overdue = serializers.BooleanField()
+
+
+class WishlistReportSerializer(serializers.Serializer):
+    purpose = WishlistPurposeSerializer(allow_null=True)
+    totals = WishlistAmountsSerializer()
+    monthly_average = WishlistAmountsSerializer()
+    months = WishlistMonthSerializer(many=True)
+    items = WishlistReportItemSerializer(many=True)
+    overdue_count = serializers.IntegerField()

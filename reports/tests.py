@@ -1,4 +1,6 @@
+from datetime import date
 from decimal import Decimal
+from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.urls import reverse
@@ -7,6 +9,7 @@ from rest_framework.test import APITestCase
 
 from transactions.models import Category, Subcategory, Transaction
 from wallets.models import Account, Purpose
+from wishlist.models import Wishlist, WishlistItem
 
 
 class OffBudgetReportTests(APITestCase):
@@ -237,3 +240,140 @@ class OffBudgetReportTests(APITestCase):
         )
         resp = self.client.get(reverse("report-cashflow"))
         self.assertEqual(Decimal(str(resp.data["totals"]["income"])), Decimal("12.50"))
+
+
+class WishlistReportTests(APITestCase):
+    """Rolling 12-month fund schedule, frozen at 2026-11-15 (window Nov 2026 –
+    Oct 2027)."""
+
+    TODAY = date(2026, 11, 15)
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user(username="t", password="pw")
+        cls.checking = Account.objects.create(name="Checking", type="checking")
+        cls.fund = Purpose.objects.create(name="Irregular", is_off_budget=True)
+        cls.acc_a = Account.objects.create(
+            name="Fund A", type="savings", purpose=cls.fund, opening_balance="1000"
+        )
+        cls.acc_b = Account.objects.create(
+            name="Fund B", type="savings", purpose=cls.fund
+        )
+        # Before the window: lands in the opening balance.
+        Transaction.objects.create(
+            source_account=cls.checking,
+            destination_account=cls.acc_a,
+            tx_date="2026-10-10",
+            amount="500.00",
+        )
+        # Current month actuals: 300 in, 100 out, 50 moved A -> B (ignored).
+        Transaction.objects.create(
+            source_account=cls.checking,
+            destination_account=cls.acc_b,
+            tx_date="2026-11-03",
+            amount="300.00",
+        )
+        gifts = Category.objects.create(name="Gifts", kind=Category.Kind.EXPENSE)
+        Transaction.objects.create(
+            source_account=cls.acc_a,
+            subcategory=Subcategory.objects.create(category=gifts, name="Birthday"),
+            tx_date="2026-11-05",
+            amount="100.00",
+        )
+        Transaction.objects.create(
+            source_account=cls.acc_a,
+            destination_account=cls.acc_b,
+            tx_date="2026-11-06",
+            amount="50.00",
+        )
+
+    def setUp(self):
+        self.client.force_authenticate(self.user)
+        patcher = mock.patch(
+            "reports.views.timezone.localdate", return_value=self.TODAY
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _fund(self):
+        wl = Wishlist.load()
+        wl.purpose = self.fund
+        wl.save()
+
+    def _get(self):
+        resp = self.client.get(reverse("report-wishlist"))
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        return resp.data
+
+    def test_without_purpose_runs_from_zero(self):
+        WishlistItem.objects.create(name="Bike", month="2027-01-01", amount="1200")
+        data = self._get()
+        self.assertIsNone(data["purpose"])
+        self.assertEqual(len(data["months"]), 12)
+        m0 = data["months"][0]
+        self.assertEqual(m0["month"], "2026-11-01")
+        self.assertTrue(m0["is_actual"])
+        self.assertEqual(m0["opening"], "0.00")
+        self.assertEqual(m0["deposit"], "0.00")
+        self.assertEqual(data["months"][-1]["month"], "2027-10-01")
+
+    def test_current_month_uses_actuals(self):
+        self._fund()
+        data = self._get()
+        self.assertEqual(data["purpose"]["current_amount"], "1700.00")
+        m0 = data["months"][0]
+        self.assertEqual(m0["opening"], "1500.00")
+        self.assertEqual(m0["deposit"], "300.00")
+        self.assertEqual(m0["withdrawn"], "100.00")
+        self.assertEqual(m0["outflow"], "100.00")
+        self.assertEqual(m0["closing"], "1700.00")
+
+    def test_planned_months_use_average_and_unbought_items(self):
+        self._fund()
+        WishlistItem.objects.create(
+            name="Orthodontist", month="2026-12-01", amount="12000", kind="need"
+        )
+        WishlistItem.objects.create(
+            name="Espresso", month="2027-02-01", amount="1700", kind="want"
+        )
+        WishlistItem.objects.create(
+            name="Trainer",
+            month="2027-02-01",
+            amount="2000",
+            kind="want",
+            is_bought=True,
+        )
+        data = self._get()
+        self.assertEqual(data["totals"]["need"], "12000.00")
+        self.assertEqual(data["totals"]["want"], "3700.00")
+        self.assertEqual(data["totals"]["total"], "15700.00")
+        self.assertEqual(data["monthly_average"]["total"], "1308.33")
+
+        dec, jan, feb = data["months"][1], data["months"][2], data["months"][3]
+        self.assertFalse(dec["is_actual"])
+        self.assertEqual(dec["opening"], "1700.00")
+        self.assertEqual(dec["deposit"], "1308.33")
+        self.assertEqual(dec["need"], "12000.00")
+        # Shortfall carries forward as a negative balance.
+        self.assertEqual(dec["closing"], "-8991.67")
+        self.assertEqual(jan["opening"], "-8991.67")
+        self.assertEqual(jan["closing"], "-7683.34")
+        # Bought trainer is not planned outflow again.
+        self.assertEqual(feb["want"], "1700.00")
+        self.assertEqual(feb["outflow"], "1700.00")
+
+    def test_overdue_unbought_rolls_into_current_month(self):
+        self._fund()
+        WishlistItem.objects.create(name="Vet", month="2026-08-01", amount="400")
+        WishlistItem.objects.create(
+            name="Old bought", month="2026-07-01", amount="999", is_bought=True
+        )
+        WishlistItem.objects.create(name="Too far", month="2027-11-01", amount="5000")
+        data = self._get()
+        self.assertEqual(data["overdue_count"], 1)
+        self.assertEqual([i["name"] for i in data["items"]], ["Vet"])
+        self.assertTrue(data["items"][0]["is_overdue"])
+        m0 = data["months"][0]
+        self.assertEqual(m0["need"], "400.00")
+        self.assertEqual(m0["outflow"], "500.00")  # 100 withdrawn + 400 overdue
+        self.assertEqual(data["totals"]["total"], "400.00")

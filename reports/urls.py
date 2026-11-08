@@ -7,6 +7,7 @@ from .views import (
     SpendingDailyView,
     SpendingMonthlyView,
     SpendingView,
+    WishlistReportView,
 )
 
 urlpatterns = [
@@ -24,4 +25,5 @@ urlpatterns = [
     ),
     path("cashflow/", CashflowView.as_view(), name="report-cashflow"),
     path("purposes/", PurposesView.as_view(), name="report-purposes"),
+    path("wishlist/", WishlistReportView.as_view(), name="report-wishlist"),
 ]

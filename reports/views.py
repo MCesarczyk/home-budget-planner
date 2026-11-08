@@ -1,7 +1,9 @@
+from datetime import date
 from decimal import Decimal
 
 from django.db.models import Q, Sum
 from django.db.models.functions import TruncDay, TruncMonth
+from django.utils import timezone
 from django.utils.dateparse import parse_date
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
@@ -14,6 +16,7 @@ from transactions.aggregation import (
 )
 from transactions.models import Transaction
 from wallets.models import Account, Purpose
+from wishlist.models import Wishlist, WishlistItem
 
 from .serializers import (
     CashflowReportSerializer,
@@ -22,9 +25,11 @@ from .serializers import (
     SpendingDailyReportSerializer,
     SpendingMonthlyReportSerializer,
     SpendingReportSerializer,
+    WishlistReportSerializer,
 )
 
 ZERO = Decimal("0")
+CENT = Decimal("0.01")
 
 _DATE_PARAMS = [
     OpenApiParameter(
@@ -36,20 +41,25 @@ _DATE_PARAMS = [
 ]
 
 
-def account_balances():
+def account_balances(before=None):
     """Return {account_id: balance} in a constant number of queries (no N+1).
 
     balance = opening_balance + Σ(incoming) − Σ(outgoing), matching
-    Account.balance but computed in bulk."""
+    Account.balance but computed in bulk. With `before` (a date), only
+    transactions dated strictly earlier count — the balance at the start of
+    that day."""
+    txs = Transaction.objects.all()
+    if before is not None:
+        txs = txs.filter(tx_date__lt=before)
     incoming = {
         r["destination_account"]: r["s"]
-        for r in Transaction.objects.filter(destination_account__isnull=False)
+        for r in txs.filter(destination_account__isnull=False)
         .values("destination_account")
         .annotate(s=Sum("amount"))
     }
     outgoing = {
         r["source_account"]: r["s"]
-        for r in Transaction.objects.filter(source_account__isnull=False)
+        for r in txs.filter(source_account__isnull=False)
         .values("source_account")
         .annotate(s=Sum("amount"))
     }
@@ -347,3 +357,125 @@ class PurposesView(APIView):
                 }
             )
         return Response(PurposesReportSerializer({"purposes": purposes}).data)
+
+
+def _add_months(month, n):
+    """First day of the month `n` months after `month` (itself a first day)."""
+    y, m = divmod(month.month - 1 + n, 12)
+    return date(month.year + y, m + 1, 1)
+
+
+class WishlistReportView(APIView):
+    """The wishlist fund schedule over a rolling 12-month window starting at the
+    current month — no configurable start month, like the budget's "current"
+    plan.
+
+    The current month is actual: opening = the funding purpose's balance at the
+    start of the month, deposit / withdrawn = real money moved into / out of its
+    accounts this month (transfers between its own accounts ignored). Later
+    months are planned: deposit = the monthly average of all items (total / 12),
+    outflow = items not yet bought. Unbought items from past months are overdue
+    and roll into the current month. Bought items never count as planned outflow
+    — their real cost shows up in the actuals once money leaves the account."""
+
+    @extend_schema(responses=WishlistReportSerializer)
+    def get(self, request):
+        m0 = timezone.localdate().replace(day=1)
+        m1 = _add_months(m0, 1)
+        end = _add_months(m0, 12)  # exclusive
+
+        purpose = Wishlist.load().purpose
+        acc_ids = (
+            list(Account.objects.filter(purpose=purpose).values_list("id", flat=True))
+            if purpose
+            else []
+        )
+
+        opening = current = deposit = withdrawn = ZERO
+        if acc_ids:
+            before = account_balances(before=m0)
+            now = account_balances()
+            opening = sum((before.get(i, ZERO) for i in acc_ids), ZERO)
+            current = sum((now.get(i, ZERO) for i in acc_ids), ZERO)
+            month_txs = Transaction.objects.filter(tx_date__gte=m0, tx_date__lt=m1)
+            deposit = (
+                month_txs.filter(destination_account__in=acc_ids)
+                .exclude(source_account__in=acc_ids)
+                .aggregate(s=Sum("amount"))["s"]
+                or ZERO
+            )
+            withdrawn = (
+                month_txs.filter(source_account__in=acc_ids)
+                .exclude(destination_account__in=acc_ids)
+                .aggregate(s=Sum("amount"))["s"]
+                or ZERO
+            )
+
+        items = list(
+            WishlistItem.objects.filter(
+                Q(month__gte=m0, month__lt=end) | Q(month__lt=m0, is_bought=False)
+            ).order_by("month", "name")
+        )
+
+        totals = {"need": ZERO, "want": ZERO}
+        planned = {}  # month -> {"need", "want"} of unbought items
+        item_rows = []
+        for it in items:
+            overdue = it.month < m0
+            totals[it.kind] += it.amount
+            if not it.is_bought:
+                due = m0 if overdue else it.month
+                bucket = planned.setdefault(due, {"need": ZERO, "want": ZERO})
+                bucket[it.kind] += it.amount
+            item_rows.append(
+                {
+                    "id": it.id,
+                    "name": it.name,
+                    "month": it.month,
+                    "amount": it.amount,
+                    "kind": it.kind,
+                    "note": it.note,
+                    "is_bought": it.is_bought,
+                    "is_overdue": overdue,
+                }
+            )
+        totals["total"] = totals["need"] + totals["want"]
+        average = {k: (v / 12).quantize(CENT) for k, v in totals.items()}
+
+        months = []
+        balance = opening
+        for i in range(12):
+            month = _add_months(m0, i)
+            due = planned.get(month, {"need": ZERO, "want": ZERO})
+            is_actual = i == 0
+            month_deposit = deposit if is_actual else average["total"]
+            outflow = due["need"] + due["want"] + (withdrawn if is_actual else ZERO)
+            closing = balance + month_deposit - outflow
+            months.append(
+                {
+                    "month": month,
+                    "opening": balance,
+                    "deposit": month_deposit,
+                    "withdrawn": withdrawn if is_actual else ZERO,
+                    "need": due["need"],
+                    "want": due["want"],
+                    "outflow": outflow,
+                    "closing": closing,
+                    "is_actual": is_actual,
+                }
+            )
+            balance = closing
+
+        data = {
+            "purpose": (
+                {"id": purpose.id, "name": purpose.name, "current_amount": current}
+                if purpose
+                else None
+            ),
+            "totals": totals,
+            "monthly_average": average,
+            "months": months,
+            "items": item_rows,
+            "overdue_count": sum(1 for r in item_rows if r["is_overdue"]),
+        }
+        return Response(WishlistReportSerializer(data).data)

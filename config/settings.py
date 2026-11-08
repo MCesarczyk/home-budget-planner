@@ -72,6 +72,7 @@ INSTALLED_APPS = [
     "transactions",
     "reports",
     "budgets",
+    "wishlist",
 ]
 
 REST_FRAMEWORK = {
@@ -140,6 +141,10 @@ SPECTACULAR_SETTINGS = {
         {
             "name": "budget-plans",
             "description": "Planned spending / income for a period.",
+        },
+        {
+            "name": "wishlist",
+            "description": "Small dated goals funded by one chosen purpose.",
         },
         {"name": "reports", "description": "Read-only aggregations for dashboards."},
     ],
