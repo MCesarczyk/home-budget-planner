@@ -25,6 +25,8 @@ describe('Nav', () => {
 		await expect
 			.element(page.getByRole('link', { name: 'Spending' }))
 			.toHaveAttribute('href', '/spending');
+			.element(page.getByRole('link', { name: 'Wishlist' }))
+			.toHaveAttribute('href', '/wishlist');
 		await expect
 			.element(page.getByRole('link', { name: 'Finances' }))
 			.toHaveAttribute('href', '/finances');

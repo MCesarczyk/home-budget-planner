@@ -1,0 +1,40 @@
+import { apiJson } from '../api/client';
+import type { WishlistItem, WishlistItemInput, WishlistReport, WishlistSettings } from './types';
+
+// The rolling 12-month fund schedule plus the items in (or overdue before) it.
+export function fetchWishlistReport(): Promise<WishlistReport> {
+	return apiJson<WishlistReport>('/reports/wishlist/');
+}
+
+// Singleton settings: which purpose funds the wishlist.
+export function fetchWishlistSettings(): Promise<WishlistSettings> {
+	return apiJson<WishlistSettings>('/wishlist/');
+}
+
+export function setWishlistPurpose(purpose: number | null): Promise<WishlistSettings> {
+	return apiJson<WishlistSettings>('/wishlist/', {
+		method: 'PATCH',
+		body: JSON.stringify({ purpose })
+	});
+}
+
+export function createWishlistItem(input: WishlistItemInput): Promise<WishlistItem> {
+	return apiJson<WishlistItem>('/wishlist-items/', {
+		method: 'POST',
+		body: JSON.stringify(input)
+	});
+}
+
+export function updateWishlistItem(
+	id: number,
+	input: Partial<WishlistItemInput>
+): Promise<WishlistItem> {
+	return apiJson<WishlistItem>(`/wishlist-items/${id}/`, {
+		method: 'PATCH',
+		body: JSON.stringify(input)
+	});
+}
+
+export function deleteWishlistItem(id: number): Promise<void> {
+	return apiJson<void>(`/wishlist-items/${id}/`, { method: 'DELETE' });
+}

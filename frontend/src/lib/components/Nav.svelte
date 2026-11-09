@@ -7,6 +7,7 @@
 		{ href: '/transactions', label: 'Transactions', icon: false },
 		{ href: '/spending', label: 'Spending', icon: false },
 		{ href: '/budget', label: 'Budget', icon: false },
+		{ href: '/wishlist', label: 'Wishlist', icon: false },
 		{ href: '/finances', label: 'Finances', icon: false }
 	] as const;
 </script>
