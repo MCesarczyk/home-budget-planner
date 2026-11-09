@@ -5,14 +5,22 @@ from wallets.models import Purpose
 from .models import Wishlist, WishlistItem
 
 
-class PurposeRefSerializer(serializers.ModelSerializer):
+class FundingPurposeSerializer(serializers.ModelSerializer):
+    """The funding purpose plus its account ids, so a client can tell which
+    accounts may pay for wishes."""
+
+    account_ids = serializers.SerializerMethodField()
+
     class Meta:
         model = Purpose
-        fields = ["id", "name"]
+        fields = ["id", "name", "account_ids"]
+
+    def get_account_ids(self, obj) -> list[int]:
+        return sorted(obj.accounts.values_list("id", flat=True))
 
 
 class WishlistReadSerializer(serializers.ModelSerializer):
-    purpose = PurposeRefSerializer(read_only=True, allow_null=True)
+    purpose = FundingPurposeSerializer(read_only=True, allow_null=True)
 
     class Meta:
         model = Wishlist

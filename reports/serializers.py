@@ -141,6 +141,8 @@ class WishlistPurposeSerializer(serializers.Serializer):
     id = serializers.IntegerField()
     name = serializers.CharField()
     current_amount = serializers.DecimalField(**_MONEY)
+    # Accounts that may pay for wishes.
+    account_ids = serializers.ListField(child=serializers.IntegerField())
 
 
 class WishlistAmountsSerializer(serializers.Serializer):
@@ -174,6 +176,10 @@ class WishlistReportItemSerializer(serializers.Serializer):
     is_bought = serializers.BooleanField()
     # Unbought and dated before the current month — rolled into it.
     is_overdue = serializers.BooleanField()
+    # Σ linked payments; remaining = what is left of the estimate (0 once done).
+    paid = serializers.DecimalField(**_MONEY)
+    remaining = serializers.DecimalField(**_MONEY)
+    payment_count = serializers.IntegerField()
 
 
 class WishlistReportSerializer(serializers.Serializer):

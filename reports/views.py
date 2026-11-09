@@ -1,8 +1,8 @@
 from datetime import date
 from decimal import Decimal
 
-from django.db.models import Q, Sum
-from django.db.models.functions import TruncDay, TruncMonth
+from django.db.models import Count, DecimalField, Q, Sum
+from django.db.models.functions import Coalesce, TruncDay, TruncMonth
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 from drf_spectacular.types import OpenApiTypes
@@ -365,6 +365,18 @@ def _add_months(month, n):
     return date(month.year + y, m + 1, 1)
 
 
+def _wish_cost(item):
+    """(effective cost, remaining to pay) of a wish annotated with `paid`.
+
+    Done: the real price (what was paid) replaces the estimate; a wish ticked
+    done without linked payments falls back to its estimate. Open: at least the
+    estimate, more if payments already exceed it; remaining is what is left of
+    the estimate."""
+    if item.is_bought:
+        return (item.paid if item.paid > 0 else item.amount), ZERO
+    return max(item.amount, item.paid), max(item.amount - item.paid, ZERO)
+
+
 class WishlistReportView(APIView):
     """The wishlist fund schedule over a rolling 12-month window starting at the
     current month — no configurable start month, like the budget's "current"
@@ -374,9 +386,11 @@ class WishlistReportView(APIView):
     start of the month, deposit / withdrawn = real money moved into / out of its
     accounts this month (transfers between its own accounts ignored). Later
     months are planned: deposit = the monthly average of all items (total / 12),
-    outflow = items not yet bought. Unbought items from past months are overdue
-    and roll into the current month. Bought items never count as planned outflow
-    — their real cost shows up in the actuals once money leaves the account."""
+    outflow = what is still to be paid for open items (estimate − linked
+    payments). Unbought items from past months are overdue and roll into the
+    current month. Payments already made are in the actuals (balance /
+    withdrawn), so only the remainder is planned — nothing is counted twice.
+    Totals use each wish's effective cost: the real paid price once done."""
 
     @extend_schema(responses=WishlistReportSerializer)
     def get(self, request):
@@ -414,19 +428,27 @@ class WishlistReportView(APIView):
         items = list(
             WishlistItem.objects.filter(
                 Q(month__gte=m0, month__lt=end) | Q(month__lt=m0, is_bought=False)
-            ).order_by("month", "name")
+            )
+            .annotate(
+                paid=Coalesce(
+                    Sum("payments__amount"), ZERO, output_field=DecimalField()
+                ),
+                payment_count=Count("payments"),
+            )
+            .order_by("month", "name")
         )
 
         totals = {"need": ZERO, "want": ZERO}
-        planned = {}  # month -> {"need", "want"} of unbought items
+        planned = {}  # month -> {"need", "want"} still to be paid
         item_rows = []
         for it in items:
             overdue = it.month < m0
-            totals[it.kind] += it.amount
-            if not it.is_bought:
+            cost, remaining = _wish_cost(it)
+            totals[it.kind] += cost
+            if remaining:
                 due = m0 if overdue else it.month
                 bucket = planned.setdefault(due, {"need": ZERO, "want": ZERO})
-                bucket[it.kind] += it.amount
+                bucket[it.kind] += remaining
             item_rows.append(
                 {
                     "id": it.id,
@@ -437,6 +459,9 @@ class WishlistReportView(APIView):
                     "note": it.note,
                     "is_bought": it.is_bought,
                     "is_overdue": overdue,
+                    "paid": it.paid,
+                    "remaining": remaining,
+                    "payment_count": it.payment_count,
                 }
             )
         totals["total"] = totals["need"] + totals["want"]
@@ -468,7 +493,12 @@ class WishlistReportView(APIView):
 
         data = {
             "purpose": (
-                {"id": purpose.id, "name": purpose.name, "current_amount": current}
+                {
+                    "id": purpose.id,
+                    "name": purpose.name,
+                    "current_amount": current,
+                    "account_ids": sorted(acc_ids),
+                }
                 if purpose
                 else None
             ),

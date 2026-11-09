@@ -321,6 +321,9 @@ class WishlistReportTests(APITestCase):
         self._fund()
         data = self._get()
         self.assertEqual(data["purpose"]["current_amount"], "1700.00")
+        self.assertEqual(
+            data["purpose"]["account_ids"], sorted([self.acc_a.id, self.acc_b.id])
+        )
         m0 = data["months"][0]
         self.assertEqual(m0["opening"], "1500.00")
         self.assertEqual(m0["deposit"], "300.00")
@@ -377,3 +380,65 @@ class WishlistReportTests(APITestCase):
         self.assertEqual(m0["need"], "400.00")
         self.assertEqual(m0["outflow"], "500.00")  # 100 withdrawn + 400 overdue
         self.assertEqual(data["totals"]["total"], "400.00")
+
+    def _payment(self, wish, amount, tx_date="2026-11-10"):
+        gear = Category.objects.get_or_create(name="Gear", kind=Category.Kind.EXPENSE)[
+            0
+        ]
+        sub = Subcategory.objects.get_or_create(category=gear, name="Gadgets")[0]
+        Transaction.objects.create(
+            source_account=self.acc_a,
+            subcategory=sub,
+            tx_date=tx_date,
+            amount=amount,
+            wishlist_item=wish,
+        )
+
+    def test_partial_payment_plans_only_the_remainder(self):
+        self._fund()
+        wish = WishlistItem.objects.create(
+            name="Bike", month="2026-11-01", amount="1200", kind="want"
+        )
+        self._payment(wish, "500.00")
+        data = self._get()
+        row = data["items"][0]
+        self.assertEqual(row["paid"], "500.00")
+        self.assertEqual(row["remaining"], "700.00")
+        self.assertEqual(row["payment_count"], 1)
+        m0 = data["months"][0]
+        # 100 (fixture) + 500 paid are actual; only 700 is still planned.
+        self.assertEqual(m0["withdrawn"], "600.00")
+        self.assertEqual(m0["want"], "700.00")
+        self.assertEqual(m0["outflow"], "1300.00")
+        self.assertEqual(data["totals"]["total"], "1200.00")
+
+    def test_done_wish_uses_real_price(self):
+        self._fund()
+        wish = WishlistItem.objects.create(
+            name="Bike", month="2026-12-01", amount="1200", is_bought=True
+        )
+        self._payment(wish, "800.00")
+        self._payment(wish, "500.00")
+        data = self._get()
+        self.assertEqual(data["totals"]["total"], "1300.00")
+        self.assertEqual(data["items"][0]["remaining"], "0.00")
+        self.assertEqual(data["months"][1]["outflow"], "0.00")
+
+    def test_done_wish_without_payments_keeps_estimate(self):
+        self._fund()
+        WishlistItem.objects.create(
+            name="Gift", month="2026-12-01", amount="300", is_bought=True
+        )
+        data = self._get()
+        self.assertEqual(data["totals"]["total"], "300.00")
+        self.assertEqual(data["months"][1]["outflow"], "0.00")
+
+    def test_overpaid_open_wish_counts_paid(self):
+        self._fund()
+        wish = WishlistItem.objects.create(
+            name="Bike", month="2026-12-01", amount="1000"
+        )
+        self._payment(wish, "1100.00")
+        data = self._get()
+        self.assertEqual(data["totals"]["total"], "1100.00")
+        self.assertEqual(data["items"][0]["remaining"], "0.00")

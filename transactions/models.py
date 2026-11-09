@@ -74,6 +74,17 @@ class Transaction(models.Model):
     # worth, but no money actually changed hands, so cashflow, spending and
     # budget reports leave it out. Such rows need no subcategory.
     affects_cashflow = models.BooleanField(default=True, db_default=True)
+    # The wish this spending pays for (fully or partially). SET_NULL: deleting a
+    # plan never deletes or blocks a real money record — it just unlinks. Which
+    # accounts may pay for a wish is a cross-table rule enforced in
+    # wishlist.services.validate_wish_payment.
+    wishlist_item = models.ForeignKey(
+        "wishlist.WishlistItem",
+        on_delete=models.SET_NULL,
+        related_name="payments",
+        null=True,
+        blank=True,
+    )
 
     class Meta:
         constraints = [
@@ -99,6 +110,12 @@ class Transaction(models.Model):
                 condition=_TRANSFER
                 | Q(subcategory__isnull=False)
                 | Q(affects_cashflow=False),
+            ),
+            # Paying for a wish means money leaves an account.
+            models.CheckConstraint(
+                name="tx_wish_payment_has_source",
+                condition=Q(wishlist_item__isnull=True)
+                | Q(source_account__isnull=False),
             ),
         ]
 
