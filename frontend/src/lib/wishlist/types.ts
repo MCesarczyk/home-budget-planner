@@ -20,7 +20,7 @@ export interface WishlistItemInput {
 }
 
 export interface WishlistSettings {
-	purpose: { id: number; name: string } | null;
+	purpose: { id: number; name: string; account_ids: number[] } | null;
 }
 
 export interface WishlistAmounts {
@@ -43,13 +43,31 @@ export interface WishlistMonth {
 
 export interface WishlistReportItem extends WishlistItem {
 	is_overdue: boolean;
+	paid: string;
+	remaining: string;
+	payment_count: number;
 }
 
 export interface WishlistReport {
-	purpose: { id: number; name: string; current_amount: string } | null;
+	purpose: { id: number; name: string; current_amount: string; account_ids: number[] } | null;
 	totals: WishlistAmounts;
 	monthly_average: WishlistAmounts;
 	months: WishlistMonth[];
 	items: WishlistReportItem[];
 	overdue_count: number;
+}
+
+// A wish as offered in the transaction form's "Wish" picker.
+export interface WishOption {
+	id: number;
+	name: string;
+	remaining: string | null; // null when unknown (outside the report window)
+	is_bought: boolean;
+}
+
+// Prefill for paying a wish from the wishlist page.
+export interface WishPaymentPreset {
+	wishlistItem: number;
+	accountId: number | null;
+	amount: number | null;
 }

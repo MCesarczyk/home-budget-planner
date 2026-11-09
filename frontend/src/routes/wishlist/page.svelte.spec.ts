@@ -11,6 +11,15 @@ import Page from './+page.svelte';
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
 vi.mock('$lib/purposes/api', () => ({ fetchPurposeList: vi.fn() }));
+vi.mock('$lib/transactions/api', () => ({
+	fetchAccounts: vi.fn().mockResolvedValue([]),
+	fetchCategories: vi.fn().mockResolvedValue([]),
+	fetchSubcategories: vi.fn().mockResolvedValue([]),
+	fetchTransactions: vi.fn().mockResolvedValue({ results: [] }),
+	createTransaction: vi.fn(),
+	updateTransaction: vi.fn(),
+	deleteTransaction: vi.fn()
+}));
 vi.mock('$lib/wishlist/api', () => ({
 	fetchWishlistReport: vi.fn(),
 	setWishlistPurpose: vi.fn(),
@@ -37,7 +46,7 @@ beforeEach(() => {
 		},
 		{ id: 8, name: 'Vacation', description: '', target_amount: null, is_off_budget: false }
 	]);
-	setWishlistPurpose.mockResolvedValue({ purpose: { id: 8, name: 'Vacation' } });
+	setWishlistPurpose.mockResolvedValue({ purpose: { id: 8, name: 'Vacation', account_ids: [] } });
 	updateWishlistItem.mockResolvedValue({} as never);
 	auth.user = { id: 1, username: 'ada', email: 'a@b.c', is_staff: false };
 	auth.loading = false;
@@ -83,5 +92,11 @@ describe('wishlist page', () => {
 		fetchWishlistReport.mockRejectedValue(new ApiError(500, 'Report failed.'));
 		render(Page);
 		await expect.element(page.getByText('Report failed.').first()).toBeInTheDocument();
+	});
+
+	it('opens a prefilled payment for a wish', async () => {
+		render(Page);
+		await page.getByRole('button', { name: 'Pay: Orthodontist' }).click();
+		await expect.element(page.getByText('New transaction')).toBeInTheDocument();
 	});
 });

@@ -53,4 +53,21 @@ describe('WishlistItems', () => {
 		render(WishlistItems, props({ report: makeReport({ items: [] }) }));
 		await expect.element(page.getByText('No wishes in the next 12 months.')).toBeInTheDocument();
 	});
+
+	it('shows paid / estimate, what is left, and overspend', async () => {
+		render(WishlistItems, props());
+		await expect
+			.element(page.getByRole('button', { name: '500.00 / 12000.00' }))
+			.toBeInTheDocument();
+		await expect.element(page.getByText('11500.00 left')).toBeInTheDocument();
+		await expect.element(page.getByText('+150.00 over')).toBeInTheDocument();
+	});
+
+	it('offers Pay for open wishes only', async () => {
+		const onpay = vi.fn();
+		render(WishlistItems, props({ onpay }));
+		await page.getByRole('button', { name: 'Pay: Orthodontist' }).click();
+		expect(onpay).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }));
+		expect(page.getByRole('button', { name: 'Pay: Espresso machine' }).elements()).toHaveLength(0);
+	});
 });

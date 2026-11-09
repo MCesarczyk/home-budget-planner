@@ -11,6 +11,8 @@
 	import WishlistSchedule from '$lib/wishlist/WishlistSchedule.svelte';
 	import WishlistItems from '$lib/wishlist/WishlistItems.svelte';
 	import WishlistItemModal from '$lib/wishlist/WishlistItemModal.svelte';
+	import TransactionModal from '$lib/transactions/TransactionModal.svelte';
+	import type { WishPaymentPreset } from '$lib/wishlist/types';
 
 	let report = $state<WishlistReport | null>(null);
 	let loading = $state(true);
@@ -21,6 +23,10 @@
 
 	let modalOpen = $state(false);
 	let editingItem = $state<WishlistItem | null>(null);
+
+	let payOpen = $state(false);
+	let payPreset = $state<WishPaymentPreset | null>(null);
+	let canPay = $derived((report?.purpose?.account_ids.length ?? 0) > 0);
 
 	let reqId = 0;
 
@@ -79,6 +85,18 @@
 	function openNew() {
 		editingItem = null;
 		modalOpen = true;
+	}
+
+	// Pay a wish: an expense from the first funding account, prefilled with what
+	// is left of the estimate. The form lets the user adjust it and decide "done".
+	function openPay(item: WishlistReportItem) {
+		const remaining = Number(item.remaining);
+		payPreset = {
+			wishlistItem: item.id,
+			accountId: report?.purpose?.account_ids[0] ?? null,
+			amount: remaining > 0 ? remaining : null
+		};
+		payOpen = true;
 	}
 
 	function openEdit(item: WishlistReportItem) {
@@ -142,7 +160,14 @@
 
 		<div class="space-y-4">
 			<WishlistSchedule {report} {loading} {error} />
-			<WishlistItems {report} {loading} {error} onedit={openEdit} ontogglebought={toggleBought} />
+			<WishlistItems
+				{report}
+				{loading}
+				{error}
+				onedit={openEdit}
+				ontogglebought={toggleBought}
+				onpay={canPay ? openPay : undefined}
+			/>
 		</div>
 	</div>
 
@@ -150,6 +175,13 @@
 		open={modalOpen}
 		item={editingItem}
 		onclose={() => (modalOpen = false)}
+		onsaved={loadReport}
+	/>
+
+	<TransactionModal
+		open={payOpen}
+		preset={payPreset}
+		onclose={() => (payOpen = false)}
 		onsaved={loadReport}
 	/>
 </main>

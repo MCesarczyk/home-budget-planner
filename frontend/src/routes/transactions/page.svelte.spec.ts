@@ -54,7 +54,8 @@ const expense: Transaction = {
 	affects_cashflow: true,
 	source_account: { id: 1, name: 'Checking' },
 	destination_account: null,
-	subcategory: { id: 1, name: 'Groceries', category: { id: 1, name: 'Food', kind: 'expense' } }
+	subcategory: { id: 1, name: 'Groceries', category: { id: 1, name: 'Food', kind: 'expense' } },
+	wishlist_item: null
 };
 const income: Transaction = {
 	id: 2,
@@ -65,7 +66,8 @@ const income: Transaction = {
 	affects_cashflow: true,
 	source_account: null,
 	destination_account: { id: 2, name: 'Savings' },
-	subcategory: { id: 2, name: 'Salary', category: { id: 2, name: 'Work', kind: 'income' } }
+	subcategory: { id: 2, name: 'Salary', category: { id: 2, name: 'Work', kind: 'income' } },
+	wishlist_item: null
 };
 const transfer: Transaction = {
 	id: 3,
@@ -76,7 +78,8 @@ const transfer: Transaction = {
 	affects_cashflow: true,
 	source_account: { id: 1, name: 'Checking' },
 	destination_account: { id: 2, name: 'Savings' },
-	subcategory: null
+	subcategory: null,
+	wishlist_item: null
 };
 
 function envelope(results: Transaction[], count = results.length): Paginated<Transaction> {

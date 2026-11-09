@@ -35,7 +35,8 @@ function tx(id: number): Transaction {
 		affects_cashflow: true,
 		source_account: { id: 1, name: 'Checking' },
 		destination_account: null,
-		subcategory: { id: 1, name: 'Groceries', category: { id: 1, name: 'Food', kind: 'expense' } }
+		subcategory: { id: 1, name: 'Groceries', category: { id: 1, name: 'Food', kind: 'expense' } },
+		wishlist_item: null
 	};
 }
 

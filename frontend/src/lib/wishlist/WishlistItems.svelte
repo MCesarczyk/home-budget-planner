@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { fmtMonth } from './format';
+	import WishPayments from './WishPayments.svelte';
 	import type { WishlistReport, WishlistReportItem } from './types';
 
 	let {
@@ -7,14 +8,24 @@
 		loading,
 		error,
 		onedit,
-		ontogglebought
+		ontogglebought,
+		onpay
 	}: {
 		report: WishlistReport | null;
 		loading: boolean;
 		error: string;
 		onedit: (item: WishlistReportItem) => void;
 		ontogglebought: (item: WishlistReportItem) => void;
+		onpay?: (item: WishlistReportItem) => void;
 	} = $props();
+
+	let expanded = $state<Record<number, boolean>>({});
+
+	// "+X over" once payments exceed the estimate, else nothing.
+	function overBy(item: WishlistReportItem): string | null {
+		const diff = Number(item.paid) - Number(item.amount);
+		return diff > 0 ? diff.toFixed(2) : null;
+	}
 
 	// Overdue items are grouped under the current month, where the report
 	// charges them.
@@ -71,45 +82,80 @@
 			</h3>
 			<ul class="divide-y divide-slate-100 dark:divide-slate-800">
 				{#each group.items as item (item.id)}
-					<li class="flex items-center gap-3 px-4 py-2 text-sm">
-						<input
-							type="checkbox"
-							checked={item.is_bought}
-							onchange={() => ontogglebought(item)}
-							aria-label="Bought: {item.name}"
-						/>
-						<button
-							type="button"
-							onclick={() => onedit(item)}
-							class="flex min-w-0 flex-1 flex-col items-start text-left sm:flex-row sm:items-baseline sm:gap-2"
-						>
-							<span
-								class="truncate font-medium {item.is_bought
-									? 'text-slate-400 line-through dark:text-slate-500'
-									: 'text-slate-800 dark:text-slate-200'}">{item.name}</span
+					{@const over = overBy(item)}
+					<li>
+						<div class="flex items-center gap-3 px-4 py-2 text-sm">
+							<input
+								type="checkbox"
+								checked={item.is_bought}
+								onchange={() => ontogglebought(item)}
+								aria-label="Bought: {item.name}"
+							/>
+							<button
+								type="button"
+								onclick={() => onedit(item)}
+								class="flex min-w-0 flex-1 flex-col items-start text-left sm:flex-row sm:items-baseline sm:gap-2"
 							>
-							<span class="flex items-center gap-1.5">
 								<span
-									class="rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase {item.kind ===
-									'need'
-										? 'bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300'
-										: 'bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300'}"
-									>{item.kind}</span
+									class="truncate font-medium {item.is_bought
+										? 'text-slate-400 line-through dark:text-slate-500'
+										: 'text-slate-800 dark:text-slate-200'}">{item.name}</span
 								>
-								{#if item.is_overdue}
+								<span class="flex items-center gap-1.5">
 									<span
-										class="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 uppercase dark:bg-amber-900/40 dark:text-amber-300"
-										>overdue · {fmtMonth(item.month)}</span
+										class="rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase {item.kind ===
+										'need'
+											? 'bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300'
+											: 'bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300'}"
+										>{item.kind}</span
 									>
-								{/if}
-								{#if item.note}
-									<span class="truncate text-xs text-slate-400 dark:text-slate-500"
-										>{item.note}</span
+									{#if item.is_overdue}
+										<span
+											class="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 uppercase dark:bg-amber-900/40 dark:text-amber-300"
+											>overdue · {fmtMonth(item.month)}</span
+										>
+									{/if}
+									{#if item.note}
+										<span class="truncate text-xs text-slate-400 dark:text-slate-500"
+											>{item.note}</span
+										>
+									{/if}
+								</span>
+							</button>
+							<span class="flex flex-col items-end text-right tabular-nums">
+								{#if item.payment_count > 0}
+									<button
+										type="button"
+										onclick={() => (expanded[item.id] = !expanded[item.id])}
+										aria-expanded={!!expanded[item.id]}
+										class="text-slate-700 hover:underline dark:text-slate-300"
+										title="Show payments">{item.paid} / {item.amount}</button
 									>
+									{#if over}
+										<span class="text-[11px] text-amber-700 dark:text-amber-400">+{over} over</span>
+									{:else if !item.is_bought && Number(item.remaining) > 0}
+										<span class="text-[11px] text-slate-500 dark:text-slate-400"
+											>{item.remaining} left</span
+										>
+									{/if}
+								{:else}
+									<span class="text-slate-700 dark:text-slate-300">{item.amount}</span>
 								{/if}
 							</span>
-						</button>
-						<span class="text-slate-700 tabular-nums dark:text-slate-300">{item.amount}</span>
+							{#if onpay && !item.is_bought}
+								<button
+									type="button"
+									onclick={() => onpay(item)}
+									aria-label="Pay: {item.name}"
+									class="rounded-md px-2 py-1 text-xs font-medium text-slate-600 ring-1 ring-slate-300 hover:bg-slate-100 dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800"
+								>
+									Pay
+								</button>
+							{/if}
+						</div>
+						{#if expanded[item.id]}
+							<WishPayments wishId={item.id} />
+						{/if}
 					</li>
 				{/each}
 			</ul>

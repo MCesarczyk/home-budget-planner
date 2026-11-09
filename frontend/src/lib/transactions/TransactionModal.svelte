@@ -12,15 +12,19 @@
 		type TransactionCreateInput
 	} from './api';
 	import type { Account, Category, Subcategory, Transaction } from './types';
+	import { fetchWishlistReport } from '$lib/wishlist/api';
+	import type { WishOption, WishPaymentPreset } from '$lib/wishlist/types';
 
 	let {
 		open,
 		transaction = null,
+		preset = null,
 		onclose,
 		onsaved
 	}: {
 		open: boolean;
 		transaction?: Transaction | null;
+		preset?: WishPaymentPreset | null;
 		onclose: () => void;
 		onsaved: () => void;
 	} = $props();
@@ -28,6 +32,8 @@
 	let accounts = $state<Account[]>([]);
 	let categories = $state<Category[]>([]);
 	let subcategories = $state<Subcategory[]>([]);
+	let wishes = $state<WishOption[]>([]);
+	let fundingAccountIds = $state<number[]>([]);
 	let loaded = $state(false);
 	let submitting = $state(false);
 	let deleting = $state(false);
@@ -40,6 +46,28 @@
 	$effect(() => {
 		if (open && !loaded) loadOptions();
 	});
+
+	// Wishes are refreshed on every open (remaining amounts change with each
+	// payment). Optional: without them the form just has no wish picker.
+	$effect(() => {
+		if (open) loadWishes();
+	});
+
+	async function loadWishes() {
+		try {
+			const report = await fetchWishlistReport();
+			fundingAccountIds = report.purpose?.account_ids ?? [];
+			wishes = report.items.map((i) => ({
+				id: i.id,
+				name: i.name,
+				remaining: i.remaining,
+				is_bought: i.is_bought
+			}));
+		} catch {
+			fundingAccountIds = [];
+			wishes = [];
+		}
+	}
 
 	async function loadOptions() {
 		try {
@@ -89,16 +117,21 @@
 </script>
 
 <Modal {open} title={transaction ? 'Edit transaction' : 'New transaction'} {onclose}>
-	<TransactionForm
-		{accounts}
-		{categories}
-		{subcategories}
-		initial={transaction}
-		{submitting}
-		{deleting}
-		{error}
-		onsubmit={handleSubmit}
-		oncancel={onclose}
-		ondelete={transaction ? handleDelete : undefined}
-	/>
+	{#key `${transaction?.id ?? 'new'}-${preset?.wishlistItem ?? ''}`}
+		<TransactionForm
+			{accounts}
+			{categories}
+			{subcategories}
+			{wishes}
+			{fundingAccountIds}
+			{preset}
+			initial={transaction}
+			{submitting}
+			{deleting}
+			{error}
+			onsubmit={handleSubmit}
+			oncancel={onclose}
+			ondelete={transaction ? handleDelete : undefined}
+		/>
+	{/key}
 </Modal>

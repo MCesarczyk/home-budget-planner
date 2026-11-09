@@ -2,12 +2,16 @@
 	import type { TransactionCreateInput } from './api';
 	import { evaluateAmount, isAmountFormula, today } from './helpers';
 	import type { Account, Category, Subcategory, Transaction, TransactionType } from './types';
+	import type { WishOption, WishPaymentPreset } from '$lib/wishlist/types';
 
 	let {
 		accounts,
 		categories,
 		subcategories,
 		initial = null,
+		wishes = [],
+		fundingAccountIds = [],
+		preset = null,
 		submitting = false,
 		deleting = false,
 		error = '',
@@ -19,6 +23,12 @@
 		categories: Category[];
 		subcategories: Subcategory[];
 		initial?: Transaction | null;
+		// Wishes that can be paid, and the accounts allowed to pay them (the
+		// wishlist's funding purpose). Empty -> no wish picker.
+		wishes?: WishOption[];
+		fundingAccountIds?: number[];
+		// Prefill when paying a wish from the wishlist page.
+		preset?: WishPaymentPreset | null;
 		submitting?: boolean;
 		deleting?: boolean;
 		error?: string;
@@ -35,6 +45,20 @@
 				: initial?.type === 'income'
 					? (initial.destination_account?.id ?? '')
 					: '';
+		if (preset) {
+			return {
+				type: 'expense' as TransactionType,
+				amount: preset.amount,
+				txDate: today(),
+				comment: '',
+				accountId: preset.accountId ? String(preset.accountId) : '',
+				sourceId: '',
+				destinationId: '',
+				categoryId: '',
+				subcategoryId: '',
+				wishId: String(preset.wishlistItem)
+			};
+		}
 		return {
 			type: initial?.type ?? 'expense',
 			amount: initial ? String(Number(initial.amount)) : '',
@@ -46,6 +70,7 @@
 			categoryId: initial?.subcategory ? String(initial.subcategory.category.id) : '',
 			subcategoryId: initial?.subcategory ? String(initial.subcategory.id) : '',
 			netWorthOnly: initial?.affects_cashflow === false
+			wishId: initial?.wishlist_item ? String(initial.wishlist_item.id) : ''
 		};
 	}
 	const seeded = seed();
@@ -62,6 +87,10 @@
 	let destinationId = $state(seeded.destinationId);
 	let categoryId = $state(seeded.categoryId);
 	let subcategoryId = $state(seeded.subcategoryId);
+	let wishId = $state(seeded.wishId);
+	// The done checkbox follows a suggestion until the user touches it.
+	let wishDoneTouched = $state(false);
+	let wishDoneChoice = $state(false);
 	let validationError = $state('');
 	let confirmingDelete = $state(false);
 	// A net-worth-only revaluation (from "Update balance") needs no category.
@@ -74,6 +103,58 @@
 	let subcategoryOptions = $derived(
 		categoryId ? subcategories.filter((s) => s.category === Number(categoryId)) : []
 	);
+
+	// Money for a wish must leave one of the funding accounts — and not land in
+	// another one (an internal move isn't spending). Mirrors the server rule.
+	let payingAccountId = $derived(
+		type === 'transfer' ? sourceId : type === 'expense' ? accountId : ''
+	);
+	let canPayWish = $derived(
+		fundingAccountIds.includes(Number(payingAccountId)) &&
+			!(type === 'transfer' && fundingAccountIds.includes(Number(destinationId)))
+	);
+	let wishOptions = $derived.by((): WishOption[] => {
+		const open = wishes.filter((w) => !w.is_bought || String(w.id) === wishId);
+		const linked = initial?.wishlist_item;
+		if (linked && !open.some((w) => w.id === linked.id)) {
+			open.push({ id: linked.id, name: linked.name, remaining: null, is_bought: false });
+		}
+		return open;
+	});
+	let effectiveWishId = $derived(canPayWish ? wishId : '');
+	let selectedWish = $derived(wishOptions.find((w) => String(w.id) === effectiveWishId));
+	// Suggest "done" when this payment covers what is left of the estimate. When
+	// editing a linked payment, its own amount is already counted in `remaining`.
+	let suggestedDone = $derived.by(() => {
+		if (!selectedWish) return false;
+		if (selectedWish.is_bought) return true;
+		if (selectedWish.remaining === null) return false;
+		let left = Number(selectedWish.remaining);
+		if (initial?.wishlist_item?.id === selectedWish.id) left += Number(initial.amount);
+		return Number(amount ?? 0) >= left;
+	});
+	let wishDone = $derived(wishDoneTouched ? wishDoneChoice : suggestedDone);
+
+	function onWishChange() {
+		wishDoneTouched = false;
+	}
+
+	function onWishDoneChange(e: Event) {
+		wishDoneTouched = true;
+		wishDoneChoice = (e.currentTarget as HTMLInputElement).checked;
+	}
+
+	// Wish fields for the payload: link + decision, or an explicit unlink when an
+	// edited payment loses its wish; omitted otherwise.
+	function wishFields() {
+		if (effectiveWishId) return { wishlist_item: Number(effectiveWishId), wish_done: wishDone };
+		if (initial?.wishlist_item) return { wishlist_item: null };
+		return {};
+	}
+
+	function fmtLeft(w: WishOption): string {
+		return w.remaining === null ? w.name : `${w.name} — ${w.remaining} left`;
+	}
 
 	function setType(next: TransactionType) {
 		// Carry the chosen account across types: an expense's account is a
@@ -138,7 +219,7 @@
 		}
 		applyAmountFormula();
 
-		const base = { tx_date: txDate, amount: String(amountValue), comment };
+		const base = { tx_date: txDate, amount: String(amountValue), comment, ...wishFields() };
 
 		if (type === 'transfer') {
 			if (!sourceId || !destinationId) {
@@ -258,6 +339,37 @@
 					<option value={String(account.id)}>{account.name}</option>
 				{/each}
 			</select>
+		</div>
+	{/if}
+
+	{#if canPayWish && wishOptions.length > 0}
+		<div
+			class="rounded-md bg-slate-50 p-3 ring-1 ring-slate-200 dark:bg-slate-800/50 dark:ring-slate-700"
+		>
+			<label class={labelClass} for="tx-wish">Wish</label>
+			<select id="tx-wish" bind:value={wishId} onchange={onWishChange} class={fieldClass}>
+				<option value="">— not a wish payment —</option>
+				{#each wishOptions as wish (wish.id)}
+					<option value={String(wish.id)}>{fmtLeft(wish)}</option>
+				{/each}
+			</select>
+			{#if effectiveWishId}
+				<label class="mt-2 flex items-start gap-2 text-sm text-slate-700 dark:text-slate-300">
+					<input
+						id="tx-wish-done"
+						type="checkbox"
+						checked={wishDone}
+						onchange={onWishDoneChange}
+						class="mt-0.5"
+					/>
+					<span>
+						Wish is done
+						<span class="block text-xs text-slate-500 dark:text-slate-400">
+							Leave unticked for a partial payment. The final price may differ from the estimate.
+						</span>
+					</span>
+				</label>
+			{/if}
 		</div>
 	{/if}
 
