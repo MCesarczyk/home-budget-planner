@@ -443,6 +443,72 @@ when the purpose has no target.
 }
 ```
 
+**`GET /api/v1/reports/wishlist/`**: the wishlist fund schedule (see §4.7) over a
+**rolling 12-month window starting at the current month**. There is no start-month
+parameter.
+- **Current month** (`is_actual: true`) uses real numbers:
+  - `opening` = Σ balances of the funding purpose's accounts at the start of the month.
+  - `deposit` / `withdrawn` = money moved into / out of those accounts this month.
+    Transfers between the purpose's own accounts are ignored.
+- **Later months** are planned:
+  - `opening` = the previous `closing`.
+  - `deposit` = `monthly_average.total`, which is `totals.total / 12`.
+- **Outflow**: `outflow` = `withdrawn` + the unbought items due that month (`need` + `want`).
+- **Bought items** never count as planned outflow again. Their real cost appears in
+  `withdrawn` once the money leaves the account.
+- **Overdue items** (unbought, dated before the current month) are listed with
+  `is_overdue: true` and charged to the current month.
+- **Closing**: `closing = opening + deposit − outflow`. A negative value is a projected
+  shortfall.
+- **No funding purpose set**: `purpose` is `null` and the schedule starts from 0.
+```json
+{
+  "purpose": { "id": 4, "name": "Irregular expenses", "current_amount": "1700.00" },
+  "totals": { "need": "12000.00", "want": "3700.00", "total": "15700.00" },
+  "monthly_average": { "need": "1000.00", "want": "308.33", "total": "1308.33" },
+  "months": [
+    { "month": "2026-11-01", "opening": "1500.00", "deposit": "300.00", "withdrawn": "100.00",
+      "need": "0.00", "want": "0.00", "outflow": "100.00", "closing": "1700.00", "is_actual": true },
+    { "month": "2026-12-01", "opening": "1700.00", "deposit": "1308.33", "withdrawn": "0.00",
+      "need": "12000.00", "want": "0.00", "outflow": "12000.00", "closing": "-8991.67", "is_actual": false }
+  ],
+  "items": [
+    { "id": 1, "name": "Orthodontist", "month": "2026-12-01", "amount": "12000.00",
+      "kind": "need", "note": "", "is_bought": false, "is_overdue": false }
+  ],
+  "overdue_count": 0
+}
+```
+
+### 4.7 Wishlist: `/api/v1/wishlist/` and `/api/v1/wishlist-items/`
+The wishlist holds small, dated goals spread over the year (the "irregular expenses
+fund"). Big goals with their own target are what purposes are for. The wishlist is
+paid for by **one chosen purpose**, whose accounts supply the balance in the
+schedule report above. The link lives on the wishlist side, so purposes are unchanged.
+
+**`GET` / `PATCH /api/v1/wishlist/`**: singleton settings.
+- `PATCH {"purpose": <id> | null}` chooses or clears the funding purpose.
+- An unknown id → 400.
+- Deleting the purpose while it funds the wishlist → `409` (PROTECT).
+```json
+{ "purpose": { "id": 4, "name": "Irregular expenses" } }
+```
+
+**`/api/v1/wishlist-items/`**: standard CRUD, paginated.
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | int | read-only |
+| `name` | string | max 100 |
+| `month` | date | any day; normalised to the 1st of the month |
+| `amount` | decimal string | must be > 0 |
+| `kind` | `"need"` \| `"want"` | default `"need"` |
+| `note` | string | optional, max 255 |
+| `is_bought` | bool | default `false` |
+
+List filters: `?month_from=YYYY-MM&month_to=YYYY-MM` (both inclusive; a full date
+is also accepted).
+
 ---
 
 ## 5. Reference frontend client

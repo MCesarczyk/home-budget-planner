@@ -540,3 +540,93 @@ joins the plan to the **actual transactions in its month**:
   worth adding if the subcategory grain proves too fine in practice.
 - **Copy / carry-forward.** Seeding next month's plan from this month's is a UI/
   convenience concern, not modeled here.
+
+---
+
+# v5: Wishlist (irregular expenses fund)
+
+Status: **implemented.** New `wishlist` app (`Wishlist`, `WishlistItem`).
+- `GET/PATCH /api/v1/wishlist/` chooses the funding purpose.
+- `/api/v1/wishlist-items/` is CRUD for the items.
+- `GET /api/v1/reports/wishlist/` returns the fund schedule.
+
+v5 brings the "irregular expenses fund" spreadsheet into the app. It is a list of
+small, dated goals spread over a year (a vet visit, a gadget, a course). Each one is
+a *need* or a *want*. They are paid out of one savings pot that receives a steady
+monthly deposit: the year's total divided by 12.
+
+## The core insight
+
+A purpose already models "money set aside in specific accounts". The wishlist does
+not need its own money container. It **borrows one purpose's accounts** for its
+balance and adds a *plan* on top: dated outflows plus an even monthly deposit.
+
+The link points from the wishlist to the purpose (a singleton settings row), not
+from the purpose to the wishlist. That leaves `wallets` unaware of the feature.
+
+**Time is not configurable.** The spreadsheet asks for a starting month. The app
+instead uses a **rolling 12-month window from the current calendar month**, using
+the same month grain and "now" anchor as budget plans (`current/progress`).
+
+## Proposed schema
+
+```mermaid
+erDiagram
+    purposes ||--o| wishlist : "funds"
+
+    wishlist {
+        int  id PK "always 1 (singleton)"
+        int  purpose_id FK "nullable, PROTECT"
+    }
+
+    wishlist_items {
+        int      id PK
+        varchar  name
+        date     month "first day of the month"
+        numeric  amount "NUMERIC(12,2), > 0"
+        varchar  kind "need | want"
+        varchar  note
+        bool     is_bought
+    }
+```
+
+- `wishlist.purpose_id` → purposes, `ON DELETE PROTECT`. The funding purpose cannot be
+  deleted while it is in use (409).
+- `wishlist_items` stand alone. They are not tied to transactions. Marking an item as
+  bought is a manual flag. The real spending is whatever leaves the purpose's
+  accounts.
+
+## Constraints
+
+1. `wishlist_items.amount > 0` (DB check). The serializer also rejects non-positive
+   amounts.
+2. `month` is normalised to the first of the month (serializer), like budget plans.
+3. `Wishlist` is a singleton: `save()` forces `pk = 1`, and `Wishlist.load()`
+   does `get_or_create`.
+
+## The fund schedule
+
+The window is M0 (the current month) to M0+11.
+- **Totals** = need / want / total of items in the window, plus overdue items (see
+  below). The **monthly average** (total / 12) is the planned deposit.
+- **M0 is actual:**
+  - opening = the purpose's balance before M0. This uses `account_balances(before=…)`.
+  - deposit / withdrawn = this month's transactions into / out of the purpose's
+    accounts. Moves between those accounts are ignored.
+- **M1–M11 are planned:**
+  - opening = the previous closing.
+  - deposit = the monthly average.
+  - outflow = unbought items due that month.
+- **Bought items** are excluded from planned outflow, so they are never counted twice.
+  Their cost shows up in actual `withdrawn` once the money leaves the account.
+- **Overdue items** (unbought and dated before M0) roll into M0 and are flagged.
+- A negative closing balance is a projected shortfall, just as in the spreadsheet.
+
+## Deferred (not in v5)
+
+- **Linking an item to its transaction.** "Bought" is a manual flag. Matching items to
+  the actual spend (and comparing estimated with actual cost) can come later.
+- **Overriding the deposit per month.** The planned deposit is always the flat
+  average. The spreadsheet allowed editing it month by month.
+- **Multiple wishlists.** One wishlist, funded by one purpose, matches the single-user
+  scope.
