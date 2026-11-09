@@ -622,10 +622,41 @@ The window is M0 (the current month) to M0+11.
 - **Overdue items** (unbought and dated before M0) roll into M0 and are flagged.
 - A negative closing balance is a projected shortfall, just as in the spreadsheet.
 
+## Wish payments
+
+Real spending is linked to wishes through **one nullable FK,
+`transactions.wishlist_item` → `wishlist_items`** (`related_name="payments"`).
+- One transaction pays at most one wish. A wish can have many payments.
+- Partial payments need nothing extra. "Paid so far" is a `SUM`.
+- The final price is simply what was paid, so it may differ from the estimate.
+- The transaction stays the single source of truth for money. The wish stays a plan.
+
+Design points:
+- **`ON DELETE SET NULL`.** Deleting a plan must never delete or block a real money
+  record. The payment just becomes unlinked.
+- **DB check `tx_wish_payment_has_source`.** A wish payment always has a
+  `source_account`.
+- **Funding-account rule (application level, cross-table).** This lives in
+  `wishlist/services.validate_wish_payment` and is called from the transaction
+  write serializer whenever the link or either leg is written.
+  - The source must be an account of the funding purpose.
+  - The destination (for transfers, e.g. paying a card) must not be one.
+  - Past payments stay valid if the funding purpose changes later.
+- **Done is decided per payment.** The write-only `wish_done` flag sets
+  `wishlist_items.is_bought` in the same DB transaction as the payment: `true` marks
+  it done, `false` reopens it, and omitting it leaves it alone. The flag can still be
+  toggled from the wishlist.
+- **Dependency direction.** `transactions` references `wishlist` (the FK plus one
+  service call). The wishlist rules stay in the wishlist app.
+
+Effect on the schedule:
+- Planned outflow uses each open wish's **remaining** amount (`max(amount − paid, 0)`),
+  because the payments are already in the actual balance.
+- Totals use the **effective cost**: what was paid once a wish is done, otherwise
+  the estimate (or more, if already overpaid).
+
 ## Deferred (not in v5)
 
-- **Linking an item to its transaction.** "Bought" is a manual flag. Matching items to
-  the actual spend (and comparing estimated with actual cost) can come later.
 - **Overriding the deposit per month.** The planned deposit is always the flat
   average. The spreadsheet allowed editing it month by month.
 - **Multiple wishlists.** One wishlist, funded by one purpose, matches the single-user

@@ -257,6 +257,8 @@ you never send `type`; you set the legs. **Full CRUD** (including `DELETE`).
 | `destination_account` | int (FK) | nullable — the account money lands in |
 | `subcategory` | int (FK) | nullable — see rules below |
 | `affects_cashflow` | bool | defaults to `true`; `false` marks a net-worth-only revaluation (no subcategory required; excluded from cashflow, spending and budget progress — balances and net worth still include it) |
+| `wishlist_item` | int (FK) | nullable — the wish this spending pays for (fully or partially); see wish payments below |
+| `wish_done` | bool | write-only, optional — with a `wishlist_item`: mark the wish done (`true`), reopen it (`false`); omit to leave it as is |
 
 **Fields — read (response body)**
 
@@ -269,6 +271,7 @@ you never send `type`; you set the legs. **Full CRUD** (including `DELETE`).
 | `source_account` | object \| null | `{ "id", "name" }` (account `balance` is **not** included here) |
 | `destination_account` | object \| null | `{ "id", "name" }` |
 | `subcategory` | object \| null | `{ "id", "name", "category": { "id", "name", "kind" } }` |
+| `wishlist_item` | object \| null | `{ "id", "name" }` |
 
 **How the three types are expressed** (direction is encoded by the legs, never by
 the sign of `amount`):
@@ -288,6 +291,20 @@ the sign of `amount`):
 - Income/expense (one leg) **must** have a `subcategory`, and its category `kind`
   must match the shape (income→income category, expense→expense category).
 
+**Wish payments.** Setting `wishlist_item` links the spending to a wish (§4.7).
+- A wish can have many payments, so partial payments are allowed, and the total
+  paid may differ from the estimate.
+- The rules return **400** keyed by `wishlist_item`. They are checked whenever the
+  link or either leg is written:
+  - A funding purpose must be chosen.
+  - `source_account` must be one of the funding purpose's accounts.
+  - `destination_account` (if set) must **not** be one of them. Moving money between
+    the purpose's own accounts isn't spending.
+- `wish_done` without a `wishlist_item` → 400 `{"wish_done": [...]}`.
+- Deleting the wish unlinks its payments (`wishlist_item` becomes `null`). The
+  transactions themselves are kept.
+- Changing the funding purpose later does not invalidate past payments.
+
 **Query filters** (combine freely, all optional):
 
 | Param | Example | Meaning |
@@ -298,6 +315,7 @@ the sign of `amount`):
 | `destination_account` | `?destination_account=2` | id on the destination leg |
 | `subcategory` | `?subcategory=4` | subcategory id |
 | `category` | `?category=3` | category id (matched via subcategory) |
+| `wishlist_item` | `?wishlist_item=5` | payments linked to this wish |
 | `date_from` | `?date_from=2024-01-01` | inclusive lower bound on `tx_date` |
 | `date_to` | `?date_to=2024-12-31` | inclusive upper bound on `tx_date` |
 | `page` | `?page=2` | pagination |
@@ -453,9 +471,15 @@ parameter.
 - **Later months** are planned:
   - `opening` = the previous `closing`.
   - `deposit` = `monthly_average.total`, which is `totals.total / 12`.
-- **Outflow**: `outflow` = `withdrawn` + the unbought items due that month (`need` + `want`).
-- **Bought items** never count as planned outflow again. Their real cost appears in
-  `withdrawn` once the money leaves the account.
+- **Outflow**: `outflow` = `withdrawn` + what is still to be paid for items due that
+  month (`need` + `want`, each item's `remaining`).
+- **Per item**: `paid` = Σ linked payments. For an open wish, `remaining` =
+  `max(amount − paid, 0)`; for a done one it is 0. Payments already made are in the
+  balance or `withdrawn`, so nothing is counted twice.
+- **Totals** use each item's effective cost:
+  - Done and paid: the real price (`paid`).
+  - Done without payments: the estimate (`amount`).
+  - Open: `max(amount, paid)`.
 - **Overdue items** (unbought, dated before the current month) are listed with
   `is_overdue: true` and charged to the current month.
 - **Closing**: `closing = opening + deposit − outflow`. A negative value is a projected
@@ -463,7 +487,7 @@ parameter.
 - **No funding purpose set**: `purpose` is `null` and the schedule starts from 0.
 ```json
 {
-  "purpose": { "id": 4, "name": "Irregular expenses", "current_amount": "1700.00" },
+  "purpose": { "id": 4, "name": "Irregular expenses", "current_amount": "1700.00", "account_ids": [5, 6] },
   "totals": { "need": "12000.00", "want": "3700.00", "total": "15700.00" },
   "monthly_average": { "need": "1000.00", "want": "308.33", "total": "1308.33" },
   "months": [
@@ -474,7 +498,8 @@ parameter.
   ],
   "items": [
     { "id": 1, "name": "Orthodontist", "month": "2026-12-01", "amount": "12000.00",
-      "kind": "need", "note": "", "is_bought": false, "is_overdue": false }
+      "kind": "need", "note": "", "is_bought": false, "is_overdue": false,
+      "paid": "500.00", "remaining": "11500.00", "payment_count": 1 }
   ],
   "overdue_count": 0
 }
@@ -491,7 +516,7 @@ schedule report above. The link lives on the wishlist side, so purposes are unch
 - An unknown id → 400.
 - Deleting the purpose while it funds the wishlist → `409` (PROTECT).
 ```json
-{ "purpose": { "id": 4, "name": "Irregular expenses" } }
+{ "purpose": { "id": 4, "name": "Irregular expenses", "account_ids": [5, 6] } }
 ```
 
 **`/api/v1/wishlist-items/`**: standard CRUD, paginated.
