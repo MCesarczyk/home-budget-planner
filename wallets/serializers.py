@@ -23,6 +23,22 @@ class AccountRefSerializer(serializers.ModelSerializer):
         fields = ["id", "name"]
 
 
+class BalanceAdjustmentSerializer(serializers.Serializer):
+    """Input for POST /accounts/{id}/adjust-balance/: the account's actual
+    current value. The difference against the computed balance is booked as an
+    income (gain) or expense (loss) under the given subcategory."""
+
+    target_balance = serializers.DecimalField(max_digits=14, decimal_places=2)
+    tx_date = serializers.DateField(required=False)
+    # Required when the change affects cashflow; optional for a net-worth-only
+    # revaluation (a debt growing with its rate, a pension fund gaining value).
+    subcategory = serializers.IntegerField(required=False, allow_null=True)
+    affects_cashflow = serializers.BooleanField(default=True)
+    comment = serializers.CharField(
+        max_length=255, required=False, allow_blank=True, default="Balance adjustment"
+    )
+
+
 class AccountSerializer(serializers.ModelSerializer):
     # Computed from the transaction legs (see Account.balance); never written.
     balance = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)

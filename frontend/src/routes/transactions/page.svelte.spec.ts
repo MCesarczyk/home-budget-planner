@@ -55,6 +55,7 @@ const expense: Transaction = {
 	tx_date: '2026-07-01',
 	amount: '12.50',
 	comment: 'lunch',
+	affects_cashflow: true,
 	source_account: { id: 1, name: 'Checking' },
 	destination_account: null,
 	subcategory: { id: 1, name: 'Groceries', category: { id: 1, name: 'Food', kind: 'expense' } }
@@ -65,6 +66,7 @@ const income: Transaction = {
 	tx_date: '2026-07-02',
 	amount: '100.00',
 	comment: '',
+	affects_cashflow: true,
 	source_account: null,
 	destination_account: { id: 2, name: 'Savings' },
 	subcategory: { id: 2, name: 'Salary', category: { id: 2, name: 'Work', kind: 'income' } }
@@ -75,6 +77,7 @@ const transfer: Transaction = {
 	tx_date: '2026-07-03',
 	amount: '50.00',
 	comment: '',
+	affects_cashflow: true,
 	source_account: { id: 1, name: 'Checking' },
 	destination_account: { id: 2, name: 'Savings' },
 	subcategory: null

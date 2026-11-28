@@ -228,7 +228,7 @@
 	}
 
 	function categoryLabel(tx: Transaction): string {
-		if (!tx.subcategory) return '—';
+		if (!tx.subcategory) return tx.affects_cashflow ? '—' : 'Net worth only';
 		return `${tx.subcategory.category.name} · ${tx.subcategory.name}`;
 	}
 </script>

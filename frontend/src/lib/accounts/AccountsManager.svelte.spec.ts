@@ -10,7 +10,13 @@ vi.mock('./api', () => ({
 	fetchPurposeOptions: vi.fn(),
 	createAccount: vi.fn(),
 	updateAccount: vi.fn(),
-	deleteAccount: vi.fn()
+	deleteAccount: vi.fn(),
+	adjustBalance: vi.fn()
+}));
+
+vi.mock('$lib/transactions/api', () => ({
+	fetchCategories: vi.fn().mockResolvedValue([]),
+	fetchSubcategories: vi.fn().mockResolvedValue([])
 }));
 
 const fetchAccounts = vi.mocked(api.fetchAccounts);
@@ -68,5 +74,16 @@ describe('AccountsManager', () => {
 		await page.getByText('Checking').click();
 
 		await expect.element(page.getByText('Edit account')).toBeInTheDocument();
+	});
+
+	it('opens the update-balance modal from an active row, not for archived ones', async () => {
+		render(AccountsManager);
+
+		await expect.element(page.getByText('Checking')).toBeInTheDocument();
+		expect(page.getByRole('button', { name: 'Update balance of Old Card' }).query()).toBeNull();
+		await page.getByRole('button', { name: 'Update balance of Checking' }).click();
+
+		await expect.element(page.getByRole('dialog', { name: 'Update balance' })).toBeInTheDocument();
+		await expect.element(page.getByText('Edit account')).not.toBeInTheDocument();
 	});
 });

@@ -3,12 +3,15 @@
 	import { fetchAccounts } from './api';
 	import type { Account } from './types';
 	import AccountModal from './AccountModal.svelte';
+	import BalanceAdjustModal from './BalanceAdjustModal.svelte';
 
 	let accounts = $state<Account[]>([]);
 	let loading = $state(true);
 	let error = $state('');
 	let modalOpen = $state(false);
 	let editing = $state<Account | null>(null);
+	let adjustOpen = $state(false);
+	let adjusting = $state<Account | null>(null);
 
 	$effect(() => {
 		load();
@@ -33,6 +36,10 @@
 	function openEdit(account: Account) {
 		editing = account;
 		modalOpen = true;
+	}
+	function openAdjust(account: Account) {
+		adjusting = account;
+		adjustOpen = true;
 	}
 	function onRowKey(e: KeyboardEvent, account: Account) {
 		if (e.key === 'Enter' || e.key === ' ') {
@@ -78,13 +85,13 @@
 			class="min-h-0 flex-1 scrollbar-thin divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800"
 		>
 			{#each accounts as account (account.id)}
-				<li>
+				<li class="flex items-center hover:bg-slate-50 dark:hover:bg-slate-800/50">
 					<div
 						role="button"
 						tabindex="0"
 						onclick={() => openEdit(account)}
 						onkeydown={(e) => onRowKey(e, account)}
-						class="flex cursor-pointer items-center justify-between px-4 py-2.5 text-sm hover:bg-slate-50 dark:hover:bg-slate-800/50"
+						class="flex min-w-0 flex-1 cursor-pointer items-center justify-between py-2.5 pl-4 text-sm"
 					>
 						<span class="text-slate-700 dark:text-slate-300">
 							{account.name}
@@ -100,6 +107,19 @@
 						</span>
 						<span class="font-medium {amountClass(account.balance)}">{account.balance}</span>
 					</div>
+					{#if account.is_active}
+						<button
+							type="button"
+							onclick={() => openAdjust(account)}
+							aria-label="Update balance of {account.name}"
+							title="Update balance"
+							class="mx-2 rounded-md px-1.5 py-1 text-xs text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+						>
+							Update
+						</button>
+					{:else}
+						<span class="invisible mx-2 px-1.5 text-xs" aria-hidden="true">Update</span>
+					{/if}
 				</li>
 			{/each}
 		</ul>
@@ -110,5 +130,12 @@
 	open={modalOpen}
 	account={editing}
 	onclose={() => (modalOpen = false)}
+	onsaved={load}
+/>
+
+<BalanceAdjustModal
+	open={adjustOpen}
+	account={adjusting}
+	onclose={() => (adjustOpen = false)}
 	onsaved={load}
 />

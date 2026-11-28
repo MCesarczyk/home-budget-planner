@@ -125,3 +125,137 @@ class NetWorthReportTests(APITestCase):
         # Totals reflect only the active account's balance, not the archived 500.
         self.assertEqual(Decimal(str(resp.data["total_assets"])), Decimal("1000"))
         self.assertEqual(Decimal(str(resp.data["net_worth"])), Decimal("1000"))
+
+
+class BalanceAdjustmentAPITests(APITestCase):
+    """POST /accounts/{id}/adjust-balance/ books the difference between the
+    entered value and the computed balance as an income or expense."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from transactions.models import Category, Subcategory
+
+        cls.user = get_user_model().objects.create_user(username="t", password="pw")
+        income_cat = Category.objects.create(
+            name="Investments", kind=Category.Kind.INCOME
+        )
+        cls.gain_sub = Subcategory.objects.create(category=income_cat, name="Gains")
+        expense_cat = Category.objects.create(
+            name="Investment costs", kind=Category.Kind.EXPENSE
+        )
+        cls.loss_sub = Subcategory.objects.create(category=expense_cat, name="Losses")
+
+    def setUp(self):
+        self.client.force_authenticate(self.user)
+        self.account = Account.objects.create(
+            name="Deposit", type="savings", opening_balance=Decimal("10000")
+        )
+
+    def _adjust(self, account, **body):
+        return self.client.post(
+            reverse("account-adjust-balance", args=[account.id]), body, format="json"
+        )
+
+    def test_gain_creates_income(self):
+        resp = self._adjust(
+            self.account, target_balance="10250.00", subcategory=self.gain_sub.id
+        )
+        self.assertEqual(resp.status_code, status.HTTP_201_CREATED, resp.data)
+        tx = resp.data["transaction"]
+        self.assertEqual(tx["type"], "income")
+        self.assertEqual(Decimal(tx["amount"]), Decimal("250"))
+        self.assertEqual(tx["comment"], "Balance adjustment")
+        self.assertEqual(resp.data["previous_balance"], "10000.00")
+        self.assertEqual(resp.data["new_balance"], "10250.00")
+        self.assertEqual(self.account.balance, Decimal("10250"))
+
+    def test_loss_creates_expense(self):
+        resp = self._adjust(
+            self.account,
+            target_balance="9880.00",
+            subcategory=self.loss_sub.id,
+            tx_date="2026-11-01",
+            comment="Fund drop",
+        )
+        self.assertEqual(resp.status_code, status.HTTP_201_CREATED, resp.data)
+        tx = resp.data["transaction"]
+        self.assertEqual(tx["type"], "expense")
+        self.assertEqual(Decimal(tx["amount"]), Decimal("120"))
+        self.assertEqual(tx["tx_date"], "2026-11-01")
+        self.assertEqual(tx["comment"], "Fund drop")
+        self.assertEqual(self.account.balance, Decimal("9880"))
+
+    def test_liability_paid_down_is_income(self):
+        loan = Account.objects.create(
+            name="Loan", type="liability", opening_balance=Decimal("-5000")
+        )
+        resp = self._adjust(loan, target_balance="-4800", subcategory=self.gain_sub.id)
+        self.assertEqual(resp.status_code, status.HTTP_201_CREATED, resp.data)
+        self.assertEqual(resp.data["transaction"]["type"], "income")
+        self.assertEqual(loan.balance, Decimal("-4800"))
+
+    def test_zero_difference_rejected(self):
+        resp = self._adjust(
+            self.account, target_balance="10000", subcategory=self.gain_sub.id
+        )
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_wrong_subcategory_kind_rejected(self):
+        resp = self._adjust(
+            self.account, target_balance="10500", subcategory=self.loss_sub.id
+        )
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(self.account.balance, Decimal("10000"))
+
+    def test_archived_account_rejected(self):
+        archived = Account.objects.create(
+            name="Old", type="savings", opening_balance=Decimal("0"), is_active=False
+        )
+        resp = self._adjust(archived, target_balance="10", subcategory=self.gain_sub.id)
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_net_worth_reflects_adjustment(self):
+        self._adjust(self.account, target_balance="10250", subcategory=self.gain_sub.id)
+        nw = self.client.get(reverse("report-net-worth")).data
+        self.assertEqual(Decimal(str(nw["net_worth"])), Decimal("10250"))
+
+    def test_net_worth_only_revaluation_skips_cashflow_and_spending(self):
+        # A debt grows because its rate changed: no money moved.
+        loan = Account.objects.create(
+            name="Mortgage", type="liability", opening_balance=Decimal("-5000")
+        )
+        resp = self._adjust(
+            loan, target_balance="-5300", affects_cashflow=False, tx_date="2026-11-10"
+        )
+        self.assertEqual(resp.status_code, status.HTTP_201_CREATED, resp.data)
+        tx = resp.data["transaction"]
+        self.assertEqual(tx["type"], "expense")
+        self.assertFalse(tx["affects_cashflow"])
+        self.assertIsNone(tx["subcategory"])
+        self.assertEqual(loan.balance, Decimal("-5300"))
+
+        nw = self.client.get(reverse("report-net-worth")).data
+        # Deposit 10000 + mortgage -5300.
+        self.assertEqual(Decimal(str(nw["net_worth"])), Decimal("4700"))
+        cashflow = self.client.get(reverse("report-cashflow")).data
+        self.assertEqual(Decimal(str(cashflow["totals"]["expense"])), Decimal("0"))
+        spending = self.client.get(reverse("report-spending")).data
+        self.assertEqual(Decimal(str(spending["total"])), Decimal("0"))
+
+    def test_net_worth_only_gain_excluded_from_cashflow_even_with_subcategory(self):
+        pension = Account.objects.create(
+            name="Pension", type="investment", opening_balance=Decimal("1000")
+        )
+        resp = self._adjust(
+            pension,
+            target_balance="1100",
+            subcategory=self.gain_sub.id,
+            affects_cashflow=False,
+        )
+        self.assertEqual(resp.status_code, status.HTTP_201_CREATED, resp.data)
+        cashflow = self.client.get(reverse("report-cashflow")).data
+        self.assertEqual(Decimal(str(cashflow["totals"]["income"])), Decimal("0"))
+
+    def test_cashflow_adjustment_still_requires_subcategory(self):
+        resp = self._adjust(self.account, target_balance="10250")
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)

@@ -26,6 +26,7 @@ const existing: Transaction = {
 	tx_date: '2026-07-01',
 	amount: '12.50',
 	comment: 'lunch',
+	affects_cashflow: true,
 	source_account: { id: 1, name: 'Checking' },
 	destination_account: null,
 	subcategory: { id: 10, name: 'Groceries', category: { id: 1, name: 'Food', kind: 'expense' } }

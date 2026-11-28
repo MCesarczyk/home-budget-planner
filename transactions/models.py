@@ -69,6 +69,11 @@ class Transaction(models.Model):
     # `db_default` gives the column a real DB-level default so the raw-SQL seed
     # inserts, which omit this column, don't hit NOT NULL.
     comment = models.CharField(max_length=255, blank=True, default="", db_default="")
+    # False for a pure revaluation (e.g. a debt growing with its rate, a
+    # retirement fund gaining value): it moves the account balance and net
+    # worth, but no money actually changed hands, so cashflow, spending and
+    # budget reports leave it out. Such rows need no subcategory.
+    affects_cashflow = models.BooleanField(default=True, db_default=True)
 
     class Meta:
         constraints = [
@@ -87,10 +92,13 @@ class Transaction(models.Model):
             ),
             # income/expense transactions must be categorized; transfers may
             # optionally carry a subcategory (e.g. a mortgage payment or a move
-            # to a deposit/technical obligations account).
+            # to a deposit/technical obligations account), and so may
+            # net-worth-only revaluations (affects_cashflow=False).
             models.CheckConstraint(
                 name="tx_subcategory_required_for_non_transfer",
-                condition=_TRANSFER | Q(subcategory__isnull=False),
+                condition=_TRANSFER
+                | Q(subcategory__isnull=False)
+                | Q(affects_cashflow=False),
             ),
         ]
 

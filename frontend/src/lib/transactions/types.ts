@@ -40,6 +40,8 @@ export interface Transaction {
 	source_account: AccountRef | null;
 	destination_account: AccountRef | null;
 	subcategory: SubcategoryNested | null;
+	/** False for a net-worth-only revaluation (excluded from cashflow/spending/budgets). */
+	affects_cashflow: boolean;
 }
 
 export interface Paginated<T> {

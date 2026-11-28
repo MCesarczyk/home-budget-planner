@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as client from '../api/client';
-import { createAccount, fetchAccounts, fetchPurposeOptions, updateAccount } from './api';
+import {
+	adjustBalance,
+	createAccount,
+	fetchAccounts,
+	fetchPurposeOptions,
+	updateAccount
+} from './api';
 import type { Account, AccountInput } from './types';
 
 vi.mock('../api/client', () => ({ apiJson: vi.fn() }));
@@ -56,5 +62,21 @@ describe('accounts api', () => {
 		const [path, opts] = apiJson.mock.calls[0];
 		expect(path).toBe('/accounts/7/');
 		expect((opts as RequestInit).method).toBe('PATCH');
+	});
+
+	it('adjustBalance POSTs to the account adjust-balance endpoint', async () => {
+		const body = {
+			target_balance: '10250.00',
+			tx_date: '2026-11-28',
+			subcategory: 4,
+			affects_cashflow: true,
+			comment: 'Balance adjustment'
+		};
+		apiJson.mockResolvedValueOnce({});
+		await adjustBalance(7, body);
+		const [path, opts] = apiJson.mock.calls[0];
+		expect(path).toBe('/accounts/7/adjust-balance/');
+		expect((opts as RequestInit).method).toBe('POST');
+		expect(JSON.parse((opts as RequestInit).body as string)).toEqual(body);
 	});
 });

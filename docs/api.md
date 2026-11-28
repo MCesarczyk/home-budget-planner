@@ -194,6 +194,26 @@ its `balance` climbs toward `0` as it is paid down. Paying **principal** is a
 negative). A single real-world payment therefore splits into two transactions
 (principal transfer + interest expense).
 
+#### `POST /api/v1/accounts/{id}/adjust-balance/`
+Set an account to its actual current value, e.g. a deposit that has accrued
+interest or an investment whose value changed. The server computes
+`diff = target_balance − balance` and books it as an **income** (`diff > 0`,
+destination = account) or an **expense** (`diff < 0`, source = account) of
+`|diff|`. The diff is always taken against the **current** balance, whatever
+`tx_date` is.
+
+| Field | Type | Notes |
+|---|---|---|
+| `target_balance` | decimal string | **required**; may be negative (liabilities) |
+| `affects_cashflow` | bool | defaults to `true`. `false` = **net-worth-only revaluation** (a debt growing with its rate, a pension fund gaining value): the balance and net worth change, but cashflow, spending and budget progress ignore it |
+| `subcategory` | int (FK) | **required when `affects_cashflow` is true**; optional otherwise. Its category kind must match the resulting type (income for a gain, expense for a loss) |
+| `tx_date` | date | defaults to today |
+| `comment` | string(255) | defaults to `"Balance adjustment"` |
+
+**201** → `{ "transaction": { …transaction read shape… }, "previous_balance": "10000.00", "new_balance": "10250.00" }`.
+**400** when the balance already matches (`diff == 0`), the account is archived,
+the subcategory is missing for a cashflow change, or its kind doesn't match.
+
 ### 4.3 Categories — `/api/v1/categories/`
 Classifies income/expense flows. **Full CRUD.**
 
@@ -236,6 +256,7 @@ you never send `type`; you set the legs. **Full CRUD** (including `DELETE`).
 | `source_account` | int (FK) | nullable — the account money leaves |
 | `destination_account` | int (FK) | nullable — the account money lands in |
 | `subcategory` | int (FK) | nullable — see rules below |
+| `affects_cashflow` | bool | defaults to `true`; `false` marks a net-worth-only revaluation (no subcategory required; excluded from cashflow, spending and budget progress — balances and net worth still include it) |
 
 **Fields — read (response body)**
 

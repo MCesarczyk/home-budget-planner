@@ -44,7 +44,8 @@
 			sourceId: initial?.source_account ? String(initial.source_account.id) : '',
 			destinationId: initial?.destination_account ? String(initial.destination_account.id) : '',
 			categoryId: initial?.subcategory ? String(initial.subcategory.category.id) : '',
-			subcategoryId: initial?.subcategory ? String(initial.subcategory.id) : ''
+			subcategoryId: initial?.subcategory ? String(initial.subcategory.id) : '',
+			netWorthOnly: initial?.affects_cashflow === false
 		};
 	}
 	const seeded = seed();
@@ -60,6 +61,8 @@
 	let subcategoryId = $state(seeded.subcategoryId);
 	let validationError = $state('');
 	let confirmingDelete = $state(false);
+	// A net-worth-only revaluation (from "Update balance") needs no category.
+	const netWorthOnly = seeded.netWorthOnly;
 
 	let isTransfer = $derived(type === 'transfer');
 	let expectedKind = $derived(type === 'income' ? 'income' : 'expense');
@@ -126,13 +129,13 @@
 			validationError = 'Select an account.';
 			return;
 		}
-		if (!subcategoryId) {
+		if (!subcategoryId && !netWorthOnly) {
 			validationError = 'Select a subcategory.';
 			return;
 		}
 		onsubmit({
 			...base,
-			subcategory: Number(subcategoryId),
+			subcategory: subcategoryId ? Number(subcategoryId) : null,
 			source_account: type === 'expense' ? Number(accountId) : null,
 			destination_account: type === 'income' ? Number(accountId) : null
 		});
@@ -235,6 +238,10 @@
 		</div>
 		{#if isTransfer}
 			<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">*optional</p>
+		{:else if netWorthOnly}
+			<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
+				Net worth only — a value change that doesn't count in cashflow; category optional.
+			</p>
 		{/if}
 	</div>
 

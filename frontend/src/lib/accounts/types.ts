@@ -23,3 +23,17 @@ export interface PurposeOption {
 	id: number;
 	name: string;
 }
+
+export interface BalanceAdjustmentInput {
+	target_balance: string;
+	tx_date: string;
+	subcategory: number | null;
+	affects_cashflow: boolean;
+	comment: string;
+}
+
+export interface BalanceAdjustmentResult {
+	previous_balance: string;
+	new_balance: string;
+	transaction: { id: number; type: 'income' | 'expense'; amount: string };
+}
