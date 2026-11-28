@@ -144,4 +144,31 @@ describe('BudgetPlanForm', () => {
 			items: [{ subcategory: 6, amount: '1500' }]
 		});
 	});
+
+	it('previews funds to be distributed live from the checked lines', async () => {
+		setup();
+		const funds = page.getByTestId('budget-funds');
+		await expect.element(funds).toHaveTextContent('0.00');
+
+		await page.getByRole('checkbox', { name: 'Include Primary Job' }).click();
+		await page.getByRole('spinbutton', { name: 'Amount for Primary Job' }).fill('5000.10');
+		await page.getByRole('checkbox', { name: 'Include Rent' }).click();
+		await page.getByRole('spinbutton', { name: 'Amount for Rent' }).fill('1500.20');
+		await expect.element(funds).toHaveTextContent('3499.90');
+
+		// Unchecking a line drops it from the preview even though its amount stays.
+		await page.getByRole('checkbox', { name: 'Include Primary Job' }).click();
+		await expect.element(funds).toHaveTextContent('-1500.20');
+	});
+
+	it('pins the month and totals as a sticky header', async () => {
+		setup();
+		const header = page.getByTestId('budget-header');
+		await expect.element(header).toBeInTheDocument();
+		const el = header.element() as HTMLElement;
+		// Tailwind CSS isn't loaded in component tests, so assert the utility class.
+		expect(el.classList).toContain('sticky');
+		expect(el.contains(document.getElementById('budget-month'))).toBe(true);
+		expect(el.contains(page.getByTestId('budget-totals').element())).toBe(true);
+	});
 });
