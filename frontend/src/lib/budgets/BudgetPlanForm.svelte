@@ -186,49 +186,56 @@
 {/snippet}
 
 <form onsubmit={handleSubmit} class="space-y-4">
-	<div>
-		<label class={labelClass} for="budget-month">Month</label>
-		<input id="budget-month" type="month" bind:value={month} class={fieldClass} />
-	</div>
-
+	<!-- Pinned to the top of the modal's scroll area (negative margins cancel the
+	     modal body's p-4 so it sits flush) while the lines scroll beneath it. -->
 	<div
-		class="grid grid-cols-3 divide-x divide-slate-200 rounded-md bg-slate-50 ring-1 ring-slate-200 dark:divide-slate-800 dark:bg-slate-800/60 dark:ring-slate-800"
-		data-testid="budget-totals"
+		data-testid="budget-header"
+		class="sticky -top-4 z-20 -mx-4 -mt-4 space-y-3 border-b border-slate-200 bg-white px-4 pt-4 pb-3 dark:border-slate-800 dark:bg-slate-900"
 	>
-		<div class="px-3 py-2">
-			<p
-				class="text-[10px] font-semibold tracking-wide text-slate-400 uppercase dark:text-slate-500"
-			>
-				Planned income
-			</p>
-			<p class="text-sm font-semibold text-slate-800 tabular-nums dark:text-slate-100">
-				{totals.income.toFixed(2)}
-			</p>
+		<div>
+			<label class={labelClass} for="budget-month">Month</label>
+			<input id="budget-month" type="month" bind:value={month} class={fieldClass} />
 		</div>
-		<div class="px-3 py-2">
-			<p
-				class="text-[10px] font-semibold tracking-wide text-slate-400 uppercase dark:text-slate-500"
-			>
-				Planned expenses
-			</p>
-			<p class="text-sm font-semibold text-slate-800 tabular-nums dark:text-slate-100">
-				{totals.expense.toFixed(2)}
-			</p>
-		</div>
-		<div class="px-3 py-2">
-			<p
-				class="text-[10px] font-semibold tracking-wide text-slate-400 uppercase dark:text-slate-500"
-			>
-				Funds to be distributed
-			</p>
-			<p
-				data-testid="budget-funds"
-				class="text-sm font-bold tabular-nums {totals.funds < 0
-					? 'text-red-600 dark:text-red-400'
-					: 'text-emerald-600 dark:text-emerald-400'}"
-			>
-				{totals.funds.toFixed(2)}
-			</p>
+
+		<div
+			class="grid grid-cols-3 divide-x divide-slate-200 rounded-md bg-slate-50 ring-1 ring-slate-200 dark:divide-slate-800 dark:bg-slate-800/60 dark:ring-slate-800"
+			data-testid="budget-totals"
+		>
+			<div class="px-3 py-2">
+				<p
+					class="text-[10px] font-semibold tracking-wide text-slate-400 uppercase dark:text-slate-500"
+				>
+					Planned income
+				</p>
+				<p class="text-sm font-semibold text-slate-800 tabular-nums dark:text-slate-100">
+					{totals.income.toFixed(2)}
+				</p>
+			</div>
+			<div class="px-3 py-2">
+				<p
+					class="text-[10px] font-semibold tracking-wide text-slate-400 uppercase dark:text-slate-500"
+				>
+					Planned expenses
+				</p>
+				<p class="text-sm font-semibold text-slate-800 tabular-nums dark:text-slate-100">
+					{totals.expense.toFixed(2)}
+				</p>
+			</div>
+			<div class="px-3 py-2">
+				<p
+					class="text-[10px] font-semibold tracking-wide text-slate-400 uppercase dark:text-slate-500"
+				>
+					Funds to be distributed
+				</p>
+				<p
+					data-testid="budget-funds"
+					class="text-sm font-bold tabular-nums {totals.funds < 0
+						? 'text-red-600 dark:text-red-400'
+						: 'text-emerald-600 dark:text-emerald-400'}"
+				>
+					{totals.funds.toFixed(2)}
+				</p>
+			</div>
 		</div>
 	</div>
 

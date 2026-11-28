@@ -160,4 +160,15 @@ describe('BudgetPlanForm', () => {
 		await page.getByRole('checkbox', { name: 'Include Primary Job' }).click();
 		await expect.element(funds).toHaveTextContent('-1500.20');
 	});
+
+	it('pins the month and totals as a sticky header', async () => {
+		setup();
+		const header = page.getByTestId('budget-header');
+		await expect.element(header).toBeInTheDocument();
+		const el = header.element() as HTMLElement;
+		// Tailwind CSS isn't loaded in component tests, so assert the utility class.
+		expect(el.classList).toContain('sticky');
+		expect(el.contains(document.getElementById('budget-month'))).toBe(true);
+		expect(el.contains(page.getByTestId('budget-totals').element())).toBe(true);
+	});
 });
