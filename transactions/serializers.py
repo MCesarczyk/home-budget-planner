@@ -49,6 +49,7 @@ class TransactionReadSerializer(serializers.ModelSerializer):
             "source_account",
             "destination_account",
             "subcategory",
+            "affects_cashflow",
         ]
 
     def get_type(self, obj) -> str:
@@ -71,6 +72,7 @@ class TransactionWriteSerializer(serializers.ModelSerializer):
             "source_account",
             "destination_account",
             "subcategory",
+            "affects_cashflow",
         ]
 
     def to_representation(self, instance):
@@ -96,6 +98,9 @@ class TransactionWriteSerializer(serializers.ModelSerializer):
         source = resolved("source_account")
         destination = resolved("destination_account")
         subcategory = resolved("subcategory")
+        affects_cashflow = resolved("affects_cashflow")
+        if affects_cashflow is None:  # create without the field: model default
+            affects_cashflow = True
 
         if source is None and destination is None:
             raise serializers.ValidationError(
@@ -112,6 +117,9 @@ class TransactionWriteSerializer(serializers.ModelSerializer):
 
         # Income (destination only) or expense (source only): subcategory required
         # and its category kind must match the transaction shape.
+        if subcategory is None and not affects_cashflow:
+            # Net-worth-only revaluation: no category needed.
+            return attrs
         if subcategory is None:
             raise serializers.ValidationError(
                 "An income or expense transaction requires a subcategory."

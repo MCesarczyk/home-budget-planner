@@ -71,7 +71,9 @@ class BudgetPlanViewSet(viewsets.ModelViewSet):
     def progress(self, request, pk=None):
         """Realisation progress for one plan: each planned line next to the
         actual transactions for that subcategory in the plan's month."""
-        return Response(BudgetPlanProgressSerializer(_build_progress(self.get_object())).data)
+        return Response(
+            BudgetPlanProgressSerializer(_build_progress(self.get_object())).data
+        )
 
     @extend_schema(responses=BudgetPlanProgressSerializer)
     @action(detail=False, methods=["get"], url_path="current/progress")
@@ -100,10 +102,12 @@ def _build_progress(plan):
     Money spent out of an off-budget account (an emergency-fund purpose-spend, or
     rolling a matured deposit into a new one) is excluded — it counted already
     when it was set aside. The contribution into the fund still counts here, as
-    any categorised transfer does."""
+    any categorised transfer does. Net-worth-only revaluations
+    (affects_cashflow=False) never count: no money moved."""
     actual_rows = (
         Transaction.objects.filter(
             subcategory__isnull=False,
+            affects_cashflow=True,
             tx_date__year=plan.month.year,
             tx_date__month=plan.month.month,
         )

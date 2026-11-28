@@ -106,7 +106,9 @@ class SpendingView(APIView):
     def get(self, request):
         date_from, date_to = _date_bounds(request)
         _, expense = flow_predicates(off_budget_account_ids())
-        qs = Transaction.objects.filter(expense, subcategory__isnull=False)
+        qs = Transaction.objects.filter(
+            expense, subcategory__isnull=False, affects_cashflow=True
+        )
         if date_from:
             qs = qs.filter(tx_date__gte=date_from)
         if date_to:
@@ -168,7 +170,8 @@ class CashflowView(APIView):
     def get(self, request):
         date_from, date_to = _date_bounds(request)
         income_q, expense_q = net_worth_flow_predicates()
-        qs = Transaction.objects.filter(income_q | expense_q)
+        # Net-worth-only revaluations moved no money, so they are not cashflow.
+        qs = Transaction.objects.filter(income_q | expense_q, affects_cashflow=True)
         if date_from:
             qs = qs.filter(tx_date__gte=date_from)
         if date_to:
