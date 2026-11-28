@@ -11,7 +11,8 @@ vi.mock('$lib/accounts/api', () => ({
 	fetchAccounts: vi.fn(),
 	fetchPurposeOptions: vi.fn(),
 	createAccount: vi.fn(),
-	updateAccount: vi.fn()
+	updateAccount: vi.fn(),
+	adjustBalance: vi.fn()
 }));
 vi.mock('$lib/purposes/api', () => ({
 	fetchPurposeList: vi.fn(),
