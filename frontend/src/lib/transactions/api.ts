@@ -3,6 +3,7 @@ import type {
 	Account,
 	Category,
 	Paginated,
+	SpendingMonthlyReport,
 	SpendingReport,
 	Subcategory,
 	Transaction
@@ -89,10 +90,18 @@ export function deleteTransaction(id: number): Promise<void> {
 	return apiJson<void>(`/transactions/${id}/`, { method: 'DELETE' });
 }
 
-export function fetchSpending(range: DateRange = {}): Promise<SpendingReport> {
+function rangeQuery(range: DateRange): string {
 	const q = new URLSearchParams();
 	if (range.dateFrom) q.set('date_from', range.dateFrom);
 	if (range.dateTo) q.set('date_to', range.dateTo);
 	const query = q.toString();
-	return apiJson<SpendingReport>(`/reports/spending/${query ? `?${query}` : ''}`);
+	return query ? `?${query}` : '';
+}
+
+export function fetchSpending(range: DateRange = {}): Promise<SpendingReport> {
+	return apiJson<SpendingReport>(`/reports/spending/${rangeQuery(range)}`);
+}
+
+export function fetchSpendingMonthly(range: DateRange = {}): Promise<SpendingMonthlyReport> {
+	return apiJson<SpendingMonthlyReport>(`/reports/spending/monthly/${rangeQuery(range)}`);
 }

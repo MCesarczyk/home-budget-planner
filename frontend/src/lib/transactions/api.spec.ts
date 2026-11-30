@@ -5,6 +5,7 @@ import {
 	fetchAccounts,
 	fetchCategories,
 	fetchSpending,
+	fetchSpendingMonthly,
 	fetchSubcategories,
 	fetchTransactions
 } from './api';
@@ -123,6 +124,22 @@ describe('fetchSpending', () => {
 		apiJson.mockResolvedValueOnce(report);
 		await fetchSpending();
 		expect(apiJson.mock.calls[0][0]).toBe('/reports/spending/');
+	});
+});
+
+describe('fetchSpendingMonthly', () => {
+	it('hits the monthly spending endpoint with the date range', async () => {
+		apiJson.mockResolvedValueOnce({ date_from: null, date_to: null, categories: [], months: [] });
+		await fetchSpendingMonthly({ dateFrom: '2026-01-01', dateTo: '2026-12-31' });
+		expect(apiJson.mock.calls[0][0]).toBe(
+			'/reports/spending/monthly/?date_from=2026-01-01&date_to=2026-12-31'
+		);
+	});
+
+	it('omits the query string when no range is given', async () => {
+		apiJson.mockResolvedValueOnce({ date_from: null, date_to: null, categories: [], months: [] });
+		await fetchSpendingMonthly();
+		expect(apiJson.mock.calls[0][0]).toBe('/reports/spending/monthly/');
 	});
 });
 

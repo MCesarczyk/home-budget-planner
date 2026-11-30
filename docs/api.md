@@ -391,6 +391,21 @@ cashflow `expense` total for the same range.
 }
 ```
 
+**`GET /api/v1/reports/spending/monthly/?date_from=&date_to=`** — the same
+spending boundary as above, broken down per month and category (drives the
+"Spending by month" chart). `categories` lists every category in the range,
+largest total first; each month carries only the categories it has.
+```json
+{
+  "date_from": "2026-01-01", "date_to": "2026-12-31",
+  "categories": [ { "id": 3, "name": "Housing", "total": "18000.00" } ],
+  "months": [
+    { "month": "2026-01", "total": "1500.00",
+      "categories": [ { "id": 3, "total": "1500.00" } ] }
+  ]
+}
+```
+
 **`GET /api/v1/reports/cashflow/?date_from=&date_to=`** — monthly income / expense /
 net over an optional inclusive date range, plus grand totals. Measured at the
 **net-worth** boundary: income is money entering any account from outside, expense

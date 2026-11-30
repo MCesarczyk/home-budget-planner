@@ -16,6 +16,7 @@ from .serializers import (
     CashflowReportSerializer,
     NetWorthSerializer,
     PurposesReportSerializer,
+    SpendingMonthlyReportSerializer,
     SpendingReportSerializer,
 )
 
@@ -92,6 +93,20 @@ class NetWorthView(APIView):
         return Response(NetWorthSerializer(data).data)
 
 
+def _spending_queryset(date_from, date_to):
+    """Categorised expenses for the spending reports: money leaving any account
+    to the outside (see SpendingView), optionally bounded by tx_date."""
+    _, expense = net_worth_flow_predicates()
+    qs = Transaction.objects.filter(
+        expense, subcategory__isnull=False, affects_cashflow=True
+    )
+    if date_from:
+        qs = qs.filter(tx_date__gte=date_from)
+    if date_to:
+        qs = qs.filter(tx_date__lte=date_to)
+    return qs
+
+
 class SpendingView(APIView):
     """Expenses grouped by category (with subcategory breakdown), giving the
     whole picture of money spent: anything leaving any account to the outside
@@ -103,14 +118,7 @@ class SpendingView(APIView):
     @extend_schema(parameters=_DATE_PARAMS, responses=SpendingReportSerializer)
     def get(self, request):
         date_from, date_to = _date_bounds(request)
-        _, expense = net_worth_flow_predicates()
-        qs = Transaction.objects.filter(
-            expense, subcategory__isnull=False, affects_cashflow=True
-        )
-        if date_from:
-            qs = qs.filter(tx_date__gte=date_from)
-        if date_to:
-            qs = qs.filter(tx_date__lte=date_to)
+        qs = _spending_queryset(date_from, date_to)
 
         rows = (
             qs.values(
@@ -155,6 +163,50 @@ class SpendingView(APIView):
             "categories": category_list,
         }
         return Response(SpendingReportSerializer(data).data)
+
+
+class SpendingMonthlyView(APIView):
+    """Spending per month, broken down by category — same boundary as
+    SpendingView. `categories` lists every category present in the range,
+    largest total first; each month carries only the categories it has."""
+
+    @extend_schema(parameters=_DATE_PARAMS, responses=SpendingMonthlyReportSerializer)
+    def get(self, request):
+        date_from, date_to = _date_bounds(request)
+        rows = (
+            _spending_queryset(date_from, date_to)
+            .annotate(month=TruncMonth("tx_date"))
+            .values("month", "subcategory__category__id", "subcategory__category__name")
+            .annotate(total=Sum("amount"))
+            .order_by("month", "subcategory__category__name")
+        )
+
+        categories = {}
+        months = {}
+        for r in rows:
+            cid = r["subcategory__category__id"]
+            cat = categories.setdefault(
+                cid,
+                {"id": cid, "name": r["subcategory__category__name"], "total": ZERO},
+            )
+            cat["total"] += r["total"]
+
+            key = r["month"].strftime("%Y-%m")
+            month = months.setdefault(
+                key, {"month": key, "total": ZERO, "categories": []}
+            )
+            month["categories"].append({"id": cid, "total": r["total"]})
+            month["total"] += r["total"]
+
+        data = {
+            "date_from": date_from,
+            "date_to": date_to,
+            "categories": sorted(
+                categories.values(), key=lambda c: (-c["total"], c["name"])
+            ),
+            "months": list(months.values()),
+        }
+        return Response(SpendingMonthlyReportSerializer(data).data)
 
 
 class CashflowView(APIView):

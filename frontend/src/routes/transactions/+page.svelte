@@ -8,6 +8,7 @@
 	import {
 		fetchCategories,
 		fetchSpending,
+		fetchSpendingMonthly,
 		fetchSubcategories,
 		fetchTransactions,
 		PAGE_SIZE,
@@ -22,8 +23,15 @@
 		shiftYear,
 		yearRange
 	} from '$lib/transactions/helpers';
-	import type { Category, SpendingReport, Subcategory, Transaction } from '$lib/transactions/types';
+	import type {
+		Category,
+		SpendingMonthlyReport,
+		SpendingReport,
+		Subcategory,
+		Transaction
+	} from '$lib/transactions/types';
 	import SpendingSummary from '$lib/transactions/SpendingSummary.svelte';
+	import SpendingTrendChart from '$lib/transactions/SpendingTrendChart.svelte';
 	import TransactionModal from '$lib/transactions/TransactionModal.svelte';
 	import { createMediaQuery, SM_QUERY } from '$lib/responsive.svelte';
 
@@ -55,11 +63,16 @@
 	let spendingLoading = $state(true);
 	let spendingError = $state('');
 
+	let trend = $state<SpendingMonthlyReport | null>(null);
+	let trendLoading = $state(true);
+	let trendError = $state('');
+
 	let modalOpen = $state(false);
 	let editing = $state<Transaction | null>(null);
 
 	let reqId = 0;
 	let spendingReqId = 0;
+	let trendReqId = 0;
 	let totalPages = $derived(Math.max(1, Math.ceil(count / PAGE_SIZE)));
 	let periodLabel = $derived(
 		mode === 'month' ? 'This month' : mode === 'year' ? 'This year' : 'All time'
@@ -99,6 +112,29 @@
 		if (!auth.isAuthenticated) return;
 		loadSpending(dateRange);
 	});
+
+	// The monthly trend only makes sense across several months.
+	let showTrend = $derived(mode !== 'month');
+	$effect(() => {
+		if (!auth.isAuthenticated || !showTrend) return;
+		loadTrend(dateRange);
+	});
+
+	async function loadTrend(range: DateRange) {
+		const id = ++trendReqId;
+		trendLoading = true;
+		trendError = '';
+		try {
+			const data = await fetchSpendingMonthly(range);
+			if (id !== trendReqId) return;
+			trend = data;
+		} catch (e) {
+			if (id !== trendReqId) return;
+			trendError = e instanceof ApiError ? e.message : 'Failed to load spending trend.';
+		} finally {
+			if (id === trendReqId) trendLoading = false;
+		}
+	}
 
 	async function loadSpending(range: DateRange) {
 		const id = ++spendingReqId;
@@ -175,6 +211,7 @@
 	function reload() {
 		load(filters, pageNum);
 		loadSpending(dateRange);
+		if (showTrend) loadTrend(dateRange);
 	}
 	function openNew() {
 		editing = null;
@@ -356,6 +393,17 @@
 				</button>
 			</div>
 		</div>
+
+		{#if showTrend}
+			<div class="mb-4">
+				<SpendingTrendChart
+					report={trend}
+					loading={trendLoading}
+					error={trendError}
+					label={periodLabel}
+				/>
+			</div>
+		{/if}
 
 		<div class="grid gap-4 lg:grid-cols-3">
 			<div class="overflow-auto lg:col-span-2">

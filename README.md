@@ -159,7 +159,7 @@ writing a client.
 |---|---|
 | `purposes/` `accounts/` `categories/` `subcategories/` `transactions/` `budget-plans/` | CRUD |
 | `budget-plans/{id}/progress/`, `budget-plans/current/progress/` | plan vs actual |
-| `reports/net-worth/` `reports/spending/` `reports/cashflow/` `reports/purposes/` | aggregations |
+| `reports/net-worth/` `reports/spending/` `reports/spending/monthly/` `reports/cashflow/` `reports/purposes/` | aggregations |
 | `auth/csrf/` `auth/login/` `auth/refresh/` `auth/logout/` `auth/me/` | session |
 | `health/` `schema/` `docs/` `redoc/` | public, no auth |
 
@@ -168,7 +168,7 @@ writing a client.
 | | |
 |---|---|
 | `/` | Settings — accounts, purposes, categories, subcategories |
-| `/transactions` | history with filters, plus spending summary |
+| `/transactions` | history with filters, plus spending summary and (year / all-time views) a monthly spending-by-category chart |
 | `/budget` | monthly plan and realisation progress |
 | `/finances` | net worth and savings-purpose progress |
 | `/login` | sign in |
