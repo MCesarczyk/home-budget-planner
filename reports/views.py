@@ -8,11 +8,7 @@ from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from transactions.aggregation import (
-    flow_predicates,
-    net_worth_flow_predicates,
-    off_budget_account_ids,
-)
+from transactions.aggregation import net_worth_flow_predicates
 from transactions.models import Transaction
 from wallets.models import Account, Purpose
 
@@ -97,15 +93,17 @@ class NetWorthView(APIView):
 
 
 class SpendingView(APIView):
-    """Expenses grouped by category (with subcategory breakdown). Money leaving
-    the on-budget world counts — spent externally, or set aside into an
-    off-budget account — while anything sourced from an off-budget account (a
-    fund's purpose-spend or deposit rollover) is excluded."""
+    """Expenses grouped by category (with subcategory breakdown), giving the
+    whole picture of money spent: anything leaving any account to the outside
+    counts — off-budget accounts included (e.g. a fund's purpose-spend).
+    Account-to-account transfers, including contributions into an off-budget
+    fund, are not spending, so nothing is counted twice. The off-budget
+    exclusion applies only to the budget-progress report."""
 
     @extend_schema(parameters=_DATE_PARAMS, responses=SpendingReportSerializer)
     def get(self, request):
         date_from, date_to = _date_bounds(request)
-        _, expense = flow_predicates(off_budget_account_ids())
+        _, expense = net_worth_flow_predicates()
         qs = Transaction.objects.filter(
             expense, subcategory__isnull=False, affects_cashflow=True
         )
@@ -164,7 +162,7 @@ class CashflowView(APIView):
     month's change in net worth. Every account-to-account transfer is excluded —
     including contributions into an off-budget fund — while money entering or
     leaving any account (off-budget ones too) counts. Budget semantics
-    (off-budget boundary) live in the spending and budget-progress reports."""
+    (off-budget boundary) live in the budget-progress report."""
 
     @extend_schema(parameters=_DATE_PARAMS, responses=CashflowReportSerializer)
     def get(self, request):
