@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { page } from 'vitest/browser';
 import SpendingTrendChart from './SpendingTrendChart.svelte';
@@ -173,6 +173,68 @@ describe('SpendingTrendChart', () => {
 		const table = page.getByRole('table');
 		await expect.element(table.getByText('Housing')).toBeInTheDocument();
 		await expect.element(table.getByText('2,000.00')).toBeInTheDocument();
+	});
+
+	it('has no clickable legend without oncategoryclick', async () => {
+		render(SpendingTrendChart, { report, loading: false, error: '', label: 'This year' });
+		await expect.element(page.getByText('Housing')).toBeInTheDocument();
+		expect(page.getByRole('button', { name: /in the list/ }).elements()).toHaveLength(0);
+	});
+
+	it('reports the category of a clicked legend entry, all folded ids for Other', async () => {
+		const oncategoryclick = vi.fn();
+		render(SpendingTrendChart, {
+			report: manyCategories(10),
+			loading: false,
+			error: '',
+			label: 'All time',
+			oncategoryclick
+		});
+		await page.getByRole('button', { name: 'Show Cat 2 in the list' }).click();
+		expect(oncategoryclick).toHaveBeenLastCalledWith([2]);
+		await page.getByRole('button', { name: 'Show Other (3) in the list' }).click();
+		expect(oncategoryclick).toHaveBeenLastCalledWith([8, 9, 10]);
+	});
+
+	it('reports the category of a clicked bar segment', async () => {
+		const oncategoryclick = vi.fn();
+		const { container } = render(SpendingTrendChart, {
+			report,
+			loading: false,
+			error: '',
+			label: 'This year',
+			oncategoryclick
+		});
+		await expect.element(page.getByText('Jan 26', { exact: true })).toBeInTheDocument();
+		// January: Housing at the baseline (rect), Food on top (rounded path).
+		const hit = container.querySelector('[data-testid="period-hit"]')!;
+		const clickAt = (el: Element) => {
+			const r = el.getBoundingClientRect();
+			hit.dispatchEvent(
+				new MouseEvent('click', {
+					bubbles: true,
+					clientX: r.left + r.width / 2,
+					clientY: r.top + r.height / 2
+				})
+			);
+		};
+		clickAt(container.querySelector('svg path')!);
+		expect(oncategoryclick).toHaveBeenLastCalledWith([2]);
+		clickAt(container.querySelector('svg rect[style*="fill"]')!);
+		expect(oncategoryclick).toHaveBeenLastCalledWith([1]);
+
+		// An empty month (March has no spending): nothing.
+		oncategoryclick.mockClear();
+		const march = container.querySelectorAll('[data-testid="period-hit"]')[2];
+		const box = march.getBoundingClientRect();
+		march.dispatchEvent(
+			new MouseEvent('click', {
+				bubbles: true,
+				clientX: box.left + box.width / 2,
+				clientY: box.bottom - 2
+			})
+		);
+		expect(oncategoryclick).not.toHaveBeenCalled();
 	});
 
 	it('renders the empty and error states', async () => {
