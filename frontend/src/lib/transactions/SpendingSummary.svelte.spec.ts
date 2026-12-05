@@ -72,7 +72,7 @@ describe('SpendingSummary', () => {
 			.toHaveAttribute('href', '/transactions?subcategory=10');
 	});
 
-	it('does not link the synthetic transfers-to-funds group', async () => {
+	it('does not link the synthetic transfers-to-own-accounts group', async () => {
 		render(SpendingSummary, {
 			report: {
 				...report,
@@ -80,10 +80,10 @@ describe('SpendingSummary', () => {
 					...report.categories,
 					{
 						id: 0,
-						name: 'Transfers to funds',
+						name: 'Transfers to own accounts',
 						kind: 'transfer',
 						total: '250.00',
-						subcategories: [{ id: -3, name: 'Home Repair Fund', total: '250.00' }]
+						subcategories: [{ id: -3, name: 'Everyday Savings', total: '250.00' }]
 					}
 				]
 			},
@@ -98,12 +98,12 @@ describe('SpendingSummary', () => {
 			.element(page.getByRole('link', { name: 'Show Food transactions' }))
 			.toBeInTheDocument();
 		await expect
-			.element(page.getByRole('link', { name: 'Show Transfers to funds transactions' }))
+			.element(page.getByRole('link', { name: 'Show Transfers to own accounts transactions' }))
 			.not.toBeInTheDocument();
-		await page.getByRole('button', { name: /Transfers to funds/ }).click();
-		await expect.element(page.getByText('Home Repair Fund')).toBeInTheDocument();
+		await page.getByRole('button', { name: /Transfers to own accounts/ }).click();
+		await expect.element(page.getByText('Everyday Savings')).toBeInTheDocument();
 		await expect
-			.element(page.getByRole('link', { name: /Home Repair Fund/ }))
+			.element(page.getByRole('link', { name: /Everyday Savings/ }))
 			.not.toBeInTheDocument();
 	});
 

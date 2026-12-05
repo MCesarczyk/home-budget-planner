@@ -9,7 +9,6 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from transactions.aggregation import (
-    flow_predicates,
     net_worth_flow_predicates,
     off_budget_account_ids,
 )
@@ -27,10 +26,11 @@ from .serializers import (
 
 ZERO = Decimal("0")
 
-# Synthetic spending group for uncategorised transfers into off-budget funds.
+# Synthetic spending group for uncategorised transfers out of checking into the
+# user's own accounts (savings, investments, loan / mortgage payments).
 # Real category ids start at 1, so 0 cannot collide; its "subcategories" are the
 # destination accounts, keyed by the negated account id for the same reason.
-FUND_TRANSFERS = {"id": 0, "name": "Transfers to funds", "kind": "transfer"}
+OWN_TRANSFERS = {"id": 0, "name": "Transfers to own accounts", "kind": "transfer"}
 
 _DATE_PARAMS = [
     OpenApiParameter(
@@ -104,20 +104,25 @@ class NetWorthView(APIView):
 
 
 def _spending_queryset(date_from, date_to):
-    """Expenses for the spending reports, on the on-budget boundary shared with
-    budget progress (`flow_predicates`): money spent externally from an
-    on-budget account, or moved into an off-budget fund. Anything paid out of
-    an off-budget fund is excluded — it counted on the way in.
+    """Actual spending: money that left the everyday (checking) money.
 
-    Ordinary expenses are always categorised; a fund contribution may not be,
-    and is then reported under FUND_TRANSFERS (see `_spending_labels`)."""
-    off_ids = off_budget_account_ids()
-    _, expense = flow_predicates(off_ids)
-    qs = Transaction.objects.filter(
-        expense,
-        Q(subcategory__isnull=False) | Q(destination_account__in=off_ids),
-        affects_cashflow=True,
-    )
+    Counts (with `affects_cashflow`):
+    - an external purchase or bill (source only) from ANY account, off-budget
+      funds included — spending out of a fund is when that money is spent;
+    - a transfer out of a checking account to any own account that is not an
+      off-budget fund — savings, investments, loan or mortgage payments, which
+      the user treats as paying themselves.
+    Not counted: moving money into an off-budget fund (only set aside) and
+    transfers that don't start in checking (savings → checking, fund → checking,
+    fund → fund). Budget progress keeps the off-budget boundary instead.
+
+    Ordinary expenses are always categorised; a counted transfer may not be,
+    and is then reported under OWN_TRANSFERS (see `_spending_labels`)."""
+    external = Q(source_account__isnull=False, destination_account__isnull=True)
+    from_checking = Q(
+        source_account__type=Account.Type.CHECKING, destination_account__isnull=False
+    ) & ~Q(destination_account__in=off_budget_account_ids())
+    qs = Transaction.objects.filter(external | from_checking, affects_cashflow=True)
     if date_from:
         qs = qs.filter(tx_date__gte=date_from)
     if date_to:
@@ -139,9 +144,9 @@ _LABEL_FIELDS = (
 
 def _spending_labels(row):
     """(category, subcategory) dicts for a grouped spending row: the real ones,
-    or FUND_TRANSFERS → destination account for an uncategorised contribution."""
+    or OWN_TRANSFERS → destination account for an uncategorised transfer."""
     if row["subcategory__id"] is None:
-        return FUND_TRANSFERS, {
+        return OWN_TRANSFERS, {
             "id": -row["destination_account__id"],
             "name": row["destination_account__name"],
         }
@@ -156,11 +161,10 @@ def _spending_labels(row):
 
 
 class SpendingView(APIView):
-    """Expenses grouped by category (with subcategory breakdown). Money spent
-    from an on-budget account counts, and so does money moved into an
-    off-budget fund (set aside); spending out of a fund does not, so nothing is
-    counted twice. Uncategorised fund contributions are grouped under
-    "Transfers to funds", one line per destination account."""
+    """Actual spending grouped by category (with subcategory breakdown) — see
+    `_spending_queryset` for what counts. Uncategorised transfers to own
+    accounts are grouped under "Transfers to own accounts", one line per
+    destination account."""
 
     @extend_schema(parameters=_DATE_PARAMS, responses=SpendingReportSerializer)
     def get(self, request):
@@ -173,9 +177,10 @@ class SpendingView(APIView):
             .order_by("subcategory__category__name", "subcategory__name")
         )
 
-        # Rows also carry the destination account (it labels the synthetic fund
-        # group), so one subcategory can span several rows — e.g. an expense and
-        # a categorised contribution into a fund. Merge them per subcategory.
+        # Rows also carry the destination account (it labels the synthetic
+        # transfers group), so one subcategory can span several rows — e.g. an
+        # expense and a categorised transfer to savings. Merge them per
+        # subcategory.
         categories = {}
         for r in rows:
             category, subcategory = _spending_labels(r)
@@ -192,7 +197,7 @@ class SpendingView(APIView):
 
         # Real categories alphabetically, the synthetic group last.
         categories = dict(
-            sorted(categories.items(), key=lambda kv: kv[0] == FUND_TRANSFERS["id"])
+            sorted(categories.items(), key=lambda kv: kv[0] == OWN_TRANSFERS["id"])
         )
         category_list = list(categories.values())
         total = sum((c["total"] for c in category_list), ZERO)

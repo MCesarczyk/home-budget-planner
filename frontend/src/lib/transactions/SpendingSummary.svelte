@@ -84,7 +84,7 @@
 
 		<ul bind:this={listEl} class="border-t border-slate-100 dark:border-slate-800">
 			{#each report.categories as category (category.id)}
-				<!-- The synthetic "Transfers to funds" group (kind transfer) is split by
+				<!-- The synthetic "Transfers to own accounts" group (kind transfer) is split by
 				     account, which the transactions list can't filter by: no links. -->
 				{@const linked = transactionsQuery && category.kind !== 'transfer'}
 				<li
