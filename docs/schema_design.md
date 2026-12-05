@@ -258,15 +258,13 @@ Counting a fund's purpose-spend again would double-count it, and would blow a ho
 in the month's budget for something the user deliberately saved for.
 
 The predicates live in `transactions/aggregation.py` (`off_budget_account_ids()`,
-`flow_predicates()`) and are used by the budget-progress aggregation. With no
-off-budget purposes they
+`flow_predicates()`) and are shared by the spending and budget-progress
+aggregations, so the two cannot drift apart. Spending additionally lists
+uncategorised fund contributions under a synthetic "Transfers to funds" group
+(one line per destination account). With no off-budget purposes they
 reduce to the plain leg-shape predicates above — behaviour is unchanged.
 
-**Spending and cashflow are deliberately not on this boundary.** The spending
-report shows the whole picture of money spent — its expense side is the same
-net-worth boundary as cashflow's (below), so a fund's purpose-spend appears in
-spending, while the contribution into the fund (a transfer) does not.
-Cashflow reports flows across the
+**Cashflow is deliberately not on this boundary.** It reports flows across the
 *net-worth* boundary (`net_worth_flow_predicates()`): income is money entering
 any account from outside, expense is money leaving any account to the outside,
 and every account-to-account transfer — including a contribution into an
