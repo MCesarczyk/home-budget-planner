@@ -395,21 +395,24 @@ below use the same rules.
 **`GET /api/v1/reports/spending/monthly/?date_from=&date_to=`** — the same
 spending boundary as above, broken down per month and category (drives the
 "Spending by month" chart in the year and all-time views). `categories` lists every category in the range,
-largest total first; each month carries only the categories it has.
+largest total first; each month carries only the categories it has, each split
+by subcategory (so the client can leave single subcategories out of the chart).
 ```json
 {
   "date_from": "2026-01-01", "date_to": "2026-12-31",
   "categories": [ { "id": 3, "name": "Housing", "total": "18000.00" } ],
   "months": [
     { "month": "2026-01", "total": "1500.00",
-      "categories": [ { "id": 3, "total": "1500.00" } ] }
+      "categories": [
+        { "id": 3, "total": "1500.00",
+          "subcategories": [ { "id": 30, "total": "1500.00" } ] } ] }
   ]
 }
 ```
 
 **`GET /api/v1/reports/spending/daily/?date_from=&date_to=`** — the daily
 counterpart (drives "Spending by day" in the month view): identical, but keyed
-per day — `days: [ { "date": "2026-11-03", "total": "…", "categories": [ { "id", "total" } ] } ]`.
+per day — `days: [ { "date": "2026-11-03", "total": "…", "categories": [ { "id", "total", "subcategories": [ { "id", "total" } ] } ] } ]`.
 Only days with spending are listed.
 
 **`GET /api/v1/reports/cashflow/?date_from=&date_to=`** — monthly income / expense /
