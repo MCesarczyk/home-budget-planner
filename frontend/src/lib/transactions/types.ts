@@ -58,8 +58,11 @@ export interface SpendingSubcategory {
 }
 
 export interface SpendingCategory {
+	/** 0 for the synthetic "Transfers to funds" group. */
 	id: number;
 	name: string;
+	/** Category kind, or "transfer" for the synthetic "Transfers to funds" group
+	 * (uncategorised transfers into off-budget funds, one line per account). */
 	kind: string;
 	total: string;
 	subcategories: SpendingSubcategory[];

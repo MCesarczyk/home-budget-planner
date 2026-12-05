@@ -55,13 +55,16 @@
 
 		<ul class="border-t border-slate-100 dark:border-slate-800">
 			{#each report.categories as category (category.id)}
+				<!-- The synthetic "Transfers to funds" group (kind transfer) is split by
+				     account, which the transactions list can't filter by: no links. -->
+				{@const linked = transactionsQuery && category.kind !== 'transfer'}
 				<li class="border-b border-slate-100 last:border-b-0 dark:border-slate-800">
 					<div class="flex items-center hover:bg-slate-50 dark:hover:bg-slate-800/50">
 						<button
 							type="button"
 							onclick={() => toggle(category.id)}
 							aria-expanded={expanded.has(category.id)}
-							class="flex flex-1 items-center gap-2 py-2.5 pl-4 text-left text-sm {transactionsQuery
+							class="flex flex-1 items-center gap-2 py-2.5 pl-4 text-left text-sm {linked
 								? 'pr-2'
 								: 'pr-4'}"
 						>
@@ -71,9 +74,9 @@
 							<span class="flex-1 text-slate-700 dark:text-slate-300">{category.name}</span>
 							<span class="font-medium text-slate-900 dark:text-slate-100">{category.total}</span>
 						</button>
-						{#if transactionsQuery}
+						{#if linked}
 							<a
-								href={resolve(`/transactions?${transactionsQuery({ category: category.id })}`)}
+								href={resolve(`/transactions?${transactionsQuery!({ category: category.id })}`)}
 								aria-label="Show {category.name} transactions"
 								title="Show transactions"
 								class="px-3 py-2.5 text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200"
@@ -86,9 +89,9 @@
 						<ul class="pb-2">
 							{#each category.subcategories as sub (sub.id)}
 								<li class="text-sm text-slate-500 dark:text-slate-400">
-									{#if transactionsQuery}
+									{#if linked}
 										<a
-											href={resolve(`/transactions?${transactionsQuery({ subcategory: sub.id })}`)}
+											href={resolve(`/transactions?${transactionsQuery!({ subcategory: sub.id })}`)}
 											class="flex items-center justify-between py-1 pr-9 pl-9 hover:bg-slate-50 hover:text-slate-700 dark:hover:bg-slate-800/50 dark:hover:text-slate-200"
 										>
 											<span>{sub.name}</span>

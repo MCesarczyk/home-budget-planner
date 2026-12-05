@@ -72,6 +72,41 @@ describe('SpendingSummary', () => {
 			.toHaveAttribute('href', '/transactions?subcategory=10');
 	});
 
+	it('does not link the synthetic transfers-to-funds group', async () => {
+		render(SpendingSummary, {
+			report: {
+				...report,
+				categories: [
+					...report.categories,
+					{
+						id: 0,
+						name: 'Transfers to funds',
+						kind: 'transfer',
+						total: '250.00',
+						subcategories: [{ id: -3, name: 'Home Repair Fund', total: '250.00' }]
+					}
+				]
+			},
+			loading: false,
+			error: '',
+			label: 'This month',
+			transactionsQuery: (f: { category?: number; subcategory?: number }) =>
+				`category=${f.category ?? ''}`
+		});
+
+		await expect
+			.element(page.getByRole('link', { name: 'Show Food transactions' }))
+			.toBeInTheDocument();
+		await expect
+			.element(page.getByRole('link', { name: 'Show Transfers to funds transactions' }))
+			.not.toBeInTheDocument();
+		await page.getByRole('button', { name: /Transfers to funds/ }).click();
+		await expect.element(page.getByText('Home Repair Fund')).toBeInTheDocument();
+		await expect
+			.element(page.getByRole('link', { name: /Home Repair Fund/ }))
+			.not.toBeInTheDocument();
+	});
+
 	it('renders the empty state when there is no spending', async () => {
 		render(SpendingSummary, {
 			report: { date_from: null, date_to: null, total: '0.00', categories: [] },

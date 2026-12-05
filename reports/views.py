@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from django.db.models.functions import TruncDay, TruncMonth
 from django.utils.dateparse import parse_date
 from drf_spectacular.types import OpenApiTypes
@@ -8,7 +8,11 @@ from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from transactions.aggregation import net_worth_flow_predicates
+from transactions.aggregation import (
+    flow_predicates,
+    net_worth_flow_predicates,
+    off_budget_account_ids,
+)
 from transactions.models import Transaction
 from wallets.models import Account, Purpose
 
@@ -22,6 +26,11 @@ from .serializers import (
 )
 
 ZERO = Decimal("0")
+
+# Synthetic spending group for uncategorised transfers into off-budget funds.
+# Real category ids start at 1, so 0 cannot collide; its "subcategories" are the
+# destination accounts, keyed by the negated account id for the same reason.
+FUND_TRANSFERS = {"id": 0, "name": "Transfers to funds", "kind": "transfer"}
 
 _DATE_PARAMS = [
     OpenApiParameter(
@@ -95,11 +104,19 @@ class NetWorthView(APIView):
 
 
 def _spending_queryset(date_from, date_to):
-    """Categorised expenses for the spending reports: money leaving any account
-    to the outside (see SpendingView), optionally bounded by tx_date."""
-    _, expense = net_worth_flow_predicates()
+    """Expenses for the spending reports, on the on-budget boundary shared with
+    budget progress (`flow_predicates`): money spent externally from an
+    on-budget account, or moved into an off-budget fund. Anything paid out of
+    an off-budget fund is excluded — it counted on the way in.
+
+    Ordinary expenses are always categorised; a fund contribution may not be,
+    and is then reported under FUND_TRANSFERS (see `_spending_labels`)."""
+    off_ids = off_budget_account_ids()
+    _, expense = flow_predicates(off_ids)
     qs = Transaction.objects.filter(
-        expense, subcategory__isnull=False, affects_cashflow=True
+        expense,
+        Q(subcategory__isnull=False) | Q(destination_account__in=off_ids),
+        affects_cashflow=True,
     )
     if date_from:
         qs = qs.filter(tx_date__gte=date_from)
@@ -108,13 +125,42 @@ def _spending_queryset(date_from, date_to):
     return qs
 
 
+# Fields `_spending_labels` needs from each grouped row.
+_LABEL_FIELDS = (
+    "subcategory__id",
+    "subcategory__name",
+    "subcategory__category__id",
+    "subcategory__category__name",
+    "subcategory__category__kind",
+    "destination_account__id",
+    "destination_account__name",
+)
+
+
+def _spending_labels(row):
+    """(category, subcategory) dicts for a grouped spending row: the real ones,
+    or FUND_TRANSFERS → destination account for an uncategorised contribution."""
+    if row["subcategory__id"] is None:
+        return FUND_TRANSFERS, {
+            "id": -row["destination_account__id"],
+            "name": row["destination_account__name"],
+        }
+    return (
+        {
+            "id": row["subcategory__category__id"],
+            "name": row["subcategory__category__name"],
+            "kind": row["subcategory__category__kind"],
+        },
+        {"id": row["subcategory__id"], "name": row["subcategory__name"]},
+    )
+
+
 class SpendingView(APIView):
-    """Expenses grouped by category (with subcategory breakdown), giving the
-    whole picture of money spent: anything leaving any account to the outside
-    counts — off-budget accounts included (e.g. a fund's purpose-spend).
-    Account-to-account transfers, including contributions into an off-budget
-    fund, are not spending, so nothing is counted twice. The off-budget
-    exclusion applies only to the budget-progress report."""
+    """Expenses grouped by category (with subcategory breakdown). Money spent
+    from an on-budget account counts, and so does money moved into an
+    off-budget fund (set aside); spending out of a fund does not, so nothing is
+    counted twice. Uncategorised fund contributions are grouped under
+    "Transfers to funds", one line per destination account."""
 
     @extend_schema(parameters=_DATE_PARAMS, responses=SpendingReportSerializer)
     def get(self, request):
@@ -122,39 +168,32 @@ class SpendingView(APIView):
         qs = _spending_queryset(date_from, date_to)
 
         rows = (
-            qs.values(
-                "subcategory__category__id",
-                "subcategory__category__name",
-                "subcategory__category__kind",
-                "subcategory__id",
-                "subcategory__name",
-            )
+            qs.values(*_LABEL_FIELDS)
             .annotate(total=Sum("amount"))
             .order_by("subcategory__category__name", "subcategory__name")
         )
 
+        # Rows also carry the destination account (it labels the synthetic fund
+        # group), so one subcategory can span several rows — e.g. an expense and
+        # a categorised contribution into a fund. Merge them per subcategory.
         categories = {}
         for r in rows:
-            cid = r["subcategory__category__id"]
+            category, subcategory = _spending_labels(r)
             cat = categories.setdefault(
-                cid,
-                {
-                    "id": cid,
-                    "name": r["subcategory__category__name"],
-                    "kind": r["subcategory__category__kind"],
-                    "total": ZERO,
-                    "subcategories": [],
-                },
+                category["id"], {**category, "total": ZERO, "subcategories": {}}
             )
-            cat["subcategories"].append(
-                {
-                    "id": r["subcategory__id"],
-                    "name": r["subcategory__name"],
-                    "total": r["total"],
-                }
+            sub = cat["subcategories"].setdefault(
+                subcategory["id"], {**subcategory, "total": ZERO}
             )
+            sub["total"] += r["total"]
             cat["total"] += r["total"]
+        for cat in categories.values():
+            cat["subcategories"] = list(cat["subcategories"].values())
 
+        # Real categories alphabetically, the synthetic group last.
+        categories = dict(
+            sorted(categories.items(), key=lambda kv: kv[0] == FUND_TRANSFERS["id"])
+        )
         category_list = list(categories.values())
         total = sum((c["total"] for c in category_list), ZERO)
         data = {
@@ -174,7 +213,7 @@ def _spending_breakdown(qs, trunc, fmt, key):
     total, categories: [{id, total}]}` — carrying only the categories it has."""
     rows = (
         qs.annotate(period=trunc("tx_date"))
-        .values("period", "subcategory__category__id", "subcategory__category__name")
+        .values("period", *_LABEL_FIELDS)
         .annotate(total=Sum("amount"))
         .order_by("period", "subcategory__category__name")
     )
@@ -182,19 +221,25 @@ def _spending_breakdown(qs, trunc, fmt, key):
     categories = {}
     periods = {}
     for r in rows:
-        cid = r["subcategory__category__id"]
+        category, _ = _spending_labels(r)
+        cid = category["id"]
         cat = categories.setdefault(
-            cid,
-            {"id": cid, "name": r["subcategory__category__name"], "total": ZERO},
+            cid, {"id": cid, "name": category["name"], "total": ZERO}
         )
         cat["total"] += r["total"]
 
         label = r["period"].strftime(fmt)
         period = periods.setdefault(
-            label, {key: label, "total": ZERO, "categories": []}
+            label, {key: label, "total": ZERO, "categories": {}}
         )
-        period["categories"].append({"id": cid, "total": r["total"]})
+        # Rows are per subcategory / destination account: sum them per category.
+        period["categories"][cid] = period["categories"].get(cid, ZERO) + r["total"]
         period["total"] += r["total"]
+
+    for period in periods.values():
+        period["categories"] = [
+            {"id": cid, "total": total} for cid, total in period["categories"].items()
+        ]
 
     ordered = sorted(categories.values(), key=lambda c: (-c["total"], c["name"]))
     return ordered, list(periods.values())
