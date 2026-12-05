@@ -179,9 +179,14 @@ describe('spending page', () => {
 		await expect.element(legend.getByText('Food')).toBeInTheDocument();
 		expect(JSON.parse(localStorage.getItem('spending.excluded')!)).toEqual([30]);
 
-		await page.getByRole('button', { name: 'Select all' }).click();
+		const all = page.getByRole('checkbox', { name: 'Include all' });
+		await all.click();
 		await expect.element(legend.getByText('Housing')).toBeInTheDocument();
 		expect(JSON.parse(localStorage.getItem('spending.excluded')!)).toEqual([]);
+
+		await all.click();
+		await expect.element(page.getByText(/Nothing selected/)).toBeInTheDocument();
+		expect(JSON.parse(localStorage.getItem('spending.excluded')!).sort()).toEqual([10, 30]);
 	});
 
 	it('restores unticked subcategories from a previous visit', async () => {

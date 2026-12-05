@@ -131,6 +131,37 @@ describe('SpendingSummary', () => {
 			.not.toBeChecked();
 	});
 
+	it('unticks everything from the Include all checkbox when all is ticked', async () => {
+		const ontoggle = vi.fn();
+		render(SpendingSummary, {
+			report,
+			loading: false,
+			error: '',
+			label: 'This month',
+			ontoggle
+		});
+
+		const all = page.getByRole('checkbox', { name: 'Include all' });
+		await expect.element(all).toBeChecked();
+		await all.click();
+		expect(ontoggle).toHaveBeenLastCalledWith([10, 20], false);
+	});
+
+	it('shows Include all unticked when everything is excluded', async () => {
+		render(SpendingSummary, {
+			report,
+			loading: false,
+			error: '',
+			label: 'This month',
+			excluded: new Set([10, 20]),
+			ontoggle: () => {}
+		});
+
+		const all = page.getByRole('checkbox', { name: 'Include all' });
+		await expect.element(all).not.toBeChecked();
+		await expect.element(all).not.toBePartiallyChecked();
+	});
+
 	it('reports which subcategories a checkbox includes or excludes', async () => {
 		const ontoggle = vi.fn();
 		render(SpendingSummary, {
@@ -151,7 +182,9 @@ describe('SpendingSummary', () => {
 		await page.getByRole('checkbox', { name: 'Include Groceries' }).click();
 		expect(ontoggle).toHaveBeenLastCalledWith([10], false);
 
-		await page.getByRole('button', { name: 'Select all' }).click();
+		const all = page.getByRole('checkbox', { name: 'Include all' });
+		await expect.element(all).toBePartiallyChecked();
+		await all.click();
 		expect(ontoggle).toHaveBeenLastCalledWith([10, 20], true);
 	});
 

@@ -67,6 +67,7 @@
 		!!report?.categories.some((c) => c.subcategories.some((sub) => excluded.has(sub.id)))
 	);
 	let allIds = $derived(report?.categories.flatMap((c) => c.subcategories.map((s) => s.id)) ?? []);
+	let allExcluded = $derived(allIds.length > 0 && allIds.every((id) => excluded.has(id)));
 
 	const expanded = new SvelteSet<number>();
 	const flashed = new SvelteSet<number>();
@@ -117,19 +118,24 @@
 			No spending in this period.
 		</p>
 	{:else}
-		<div class="flex items-baseline gap-3 px-4 py-3 text-sm">
+		<div class="flex items-center gap-2 px-4 py-3 text-sm">
+			{#if ontoggle}
+				<!-- Tick / untick everything; indeterminate when only part is ticked. -->
+				<input
+					type="checkbox"
+					checked={!anyExcluded}
+					{@attach (el) => {
+						el.indeterminate = anyExcluded && !allExcluded;
+					}}
+					onchange={() => ontoggle(allIds, anyExcluded)}
+					aria-label="Include all"
+					title={anyExcluded ? 'Check all' : 'Uncheck all'}
+					class="rounded border-slate-300 text-slate-700 dark:border-slate-600 dark:bg-slate-800"
+				/>
+			{/if}
 			<span class="flex-1 font-medium text-slate-700 dark:text-slate-200">
 				{anyExcluded ? 'Total of selected' : 'Total'}
 			</span>
-			{#if ontoggle && anyExcluded}
-				<button
-					type="button"
-					onclick={() => ontoggle(allIds, true)}
-					class="text-xs text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
-				>
-					Select all
-				</button>
-			{/if}
 			<span class="font-semibold text-slate-900 dark:text-slate-100">{total}</span>
 		</div>
 
