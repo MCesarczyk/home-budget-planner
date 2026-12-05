@@ -52,6 +52,7 @@ const report: SpendingReport = {
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	localStorage.removeItem('spending.excluded');
 	resetNav();
 	setUrl('/spending');
 	fetchSpending.mockResolvedValue(report);
@@ -131,7 +132,13 @@ describe('spending page', () => {
 			date_from: null,
 			date_to: null,
 			categories: [{ id: 3, name: 'Housing', total: '1500.00' }],
-			days: [{ date: '2026-11-02', total: '1500.00', categories: [{ id: 3, total: '1500.00' }] }]
+			days: [
+				{
+					date: '2026-11-02',
+					total: '1500.00',
+					categories: [{ id: 3, total: '1500.00', subcategories: [{ id: 30, total: '1500.00' }] }]
+				}
+			]
 		});
 		render(Page);
 
@@ -140,6 +147,49 @@ describe('spending page', () => {
 			.element(page.getByRole('button', { name: /Housing/, expanded: true }))
 			.toBeInTheDocument();
 		await expect.element(page.getByText('Rent')).toBeInTheDocument();
+	});
+
+	it('unticking a category leaves it out of the list total and the chart, and remembers it', async () => {
+		fetchSpendingDaily.mockResolvedValue({
+			date_from: null,
+			date_to: null,
+			categories: [
+				{ id: 3, name: 'Housing', total: '1500.00' },
+				{ id: 1, name: 'Food', total: '12.50' }
+			],
+			days: [
+				{
+					date: '2026-11-02',
+					total: '1512.50',
+					categories: [
+						{ id: 3, total: '1500.00', subcategories: [{ id: 30, total: '1500.00' }] },
+						{ id: 1, total: '12.50', subcategories: [{ id: 10, total: '12.50' }] }
+					]
+				}
+			]
+		});
+		render(Page);
+
+		const legend = page.getByRole('list', { name: 'Categories' });
+		await expect.element(legend.getByText('Housing')).toBeInTheDocument();
+		await page.getByRole('checkbox', { name: 'Include Housing' }).click();
+
+		await expect.element(page.getByText('Total of selected')).toBeInTheDocument();
+		await expect.element(legend.getByText('Housing')).not.toBeInTheDocument();
+		await expect.element(legend.getByText('Food')).toBeInTheDocument();
+		expect(JSON.parse(localStorage.getItem('spending.excluded')!)).toEqual([30]);
+
+		await page.getByRole('button', { name: 'Select all' }).click();
+		await expect.element(legend.getByText('Housing')).toBeInTheDocument();
+		expect(JSON.parse(localStorage.getItem('spending.excluded')!)).toEqual([]);
+	});
+
+	it('restores unticked subcategories from a previous visit', async () => {
+		localStorage.setItem('spending.excluded', JSON.stringify([30]));
+		render(Page);
+
+		await expect.element(page.getByRole('checkbox', { name: 'Include Housing' })).not.toBeChecked();
+		await expect.element(page.getByText('Total of selected')).toBeInTheDocument();
 	});
 
 	it('shows the error detail when a report fails', async () => {

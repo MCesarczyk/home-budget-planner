@@ -79,11 +79,18 @@ export interface SpendingMonthlyCategory {
 	total: string;
 }
 
+/** One category's spending within a period, split by subcategory. */
+export interface SpendingPeriodCategory {
+	id: number;
+	total: string;
+	subcategories: { id: number; total: string }[];
+}
+
 export interface SpendingMonth {
 	/** "YYYY-MM" */
 	month: string;
 	total: string;
-	categories: { id: number; total: string }[];
+	categories: SpendingPeriodCategory[];
 }
 
 export interface SpendingMonthlyReport {
@@ -98,7 +105,7 @@ export interface SpendingDay {
 	/** "YYYY-MM-DD" */
 	date: string;
 	total: string;
-	categories: { id: number; total: string }[];
+	categories: SpendingPeriodCategory[];
 }
 
 export interface SpendingDailyReport {

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { SpendingDailyReport, SpendingMonthlyReport } from './types';
+	import type { SpendingDailyReport, SpendingMonthlyReport, SpendingPeriodCategory } from './types';
 
 	let {
 		report,
@@ -7,6 +7,7 @@
 		error,
 		label,
 		highlight = null,
+		excluded = new Set<number>(),
 		oncategoryclick
 	}: {
 		/** A monthly report draws a bar per month; a daily one a bar per day. */
@@ -16,6 +17,8 @@
 		label: string;
 		/** Period key to emphasise — "YYYY-MM" (monthly) or "YYYY-MM-DD" (daily). */
 		highlight?: string | null;
+		/** Subcategory ids left out: their amounts drop out of the bars. */
+		excluded?: ReadonlySet<number>;
 		/**
 		 * When given, bar segments and legend entries are clickable and report the
 		 * category ids they stand for (all folded ids for "Other").
@@ -120,6 +123,12 @@
 
 	let seriesIndex = $derived(new Map(series.map((s, i) => [s.id, i])));
 
+	/** A category's amount in a period, without its excluded subcategories. */
+	function includedTotal(c: SpendingPeriodCategory): number {
+		if (!excluded.size) return Number(c.total);
+		return c.subcategories.reduce((s, sc) => (excluded.has(sc.id) ? s : s + Number(sc.total)), 0);
+	}
+
 	interface PeriodRow {
 		/** "YYYY-MM" or "YYYY-MM-DD" */
 		key: string;
@@ -152,12 +161,17 @@
 			const p = byKey.get(key);
 			for (const c of p?.categories ?? []) {
 				const idx = seriesIndex.get(c.id) ?? seriesIndex.get(OTHER_ID);
-				if (idx !== undefined) values[idx] += Number(c.total);
+				if (idx !== undefined) values[idx] += includedTotal(c);
 			}
-			out.push({ key, total: Number(p?.total ?? 0), values });
+			out.push({ key, total: values.reduce((s, v) => s + v, 0), values });
 		}
 		return out;
 	});
+
+	// Series keep their slot (and colour) whatever is excluded; ones left with
+	// nothing in the range just drop out of the legend and the table.
+	let visible = $derived(series.map((_, k) => rows.some((r) => r.values[k] > 0)));
+	let anyVisible = $derived(visible.some(Boolean));
 
 	// Fixed SVG coordinate space; the element scales to its container width.
 	const W = 640;
@@ -254,13 +268,17 @@
 		<p class="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
 			No spending in this period.
 		</p>
+	{:else if !anyVisible}
+		<p class="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+			Nothing selected — tick a category in the list.
+		</p>
 	{:else}
 		<div class="px-2 py-3">
 			<ul
 				class="mb-2 flex flex-wrap gap-x-4 gap-y-1 px-2 text-xs text-slate-600 dark:text-slate-300"
 				aria-label="Categories"
 			>
-				{#each series as s (s.id)}
+				{#each series.filter((_, k) => visible[k]) as s (s.id)}
 					<li>
 						{#if oncategoryclick}
 							<button
@@ -416,8 +434,10 @@
 						<thead>
 							<tr class="text-left text-slate-500 dark:text-slate-400">
 								<th class="py-1 pr-3 font-medium">{daily ? 'Day' : 'Month'}</th>
-								{#each series as s (s.id)}
-									<th class="py-1 pr-3 text-right font-medium whitespace-nowrap">{s.name}</th>
+								{#each series as s, k (s.id)}
+									{#if visible[k]}
+										<th class="py-1 pr-3 text-right font-medium whitespace-nowrap">{s.name}</th>
+									{/if}
 								{/each}
 								<th class="py-1 text-right font-medium">Total</th>
 							</tr>
@@ -427,7 +447,9 @@
 								<tr class="text-slate-700 dark:text-slate-300">
 									<td class="py-1 pr-3 whitespace-nowrap">{fmtFull(row.key)}</td>
 									{#each row.values as v, k (k)}
-										<td class="py-1 pr-3 text-right tabular-nums">{v ? fmt.format(v) : '–'}</td>
+										{#if visible[k]}
+											<td class="py-1 pr-3 text-right tabular-nums">{v ? fmt.format(v) : '–'}</td>
+										{/if}
 									{/each}
 									<td class="py-1 text-right font-medium tabular-nums">{fmt.format(row.total)}</td>
 								</tr>

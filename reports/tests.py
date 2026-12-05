@@ -183,6 +183,31 @@ class OffBudgetReportTests(APITestCase):
             days, {"2026-07-02": Decimal("1500.00"), "2026-07-20": Decimal("800.00")}
         )
 
+    def test_spending_breakdown_splits_categories_by_subcategory(self):
+        utilities = Subcategory.objects.create(
+            category=self.rent.category, name="Utilities"
+        )
+        Transaction.objects.create(
+            source_account=self.checking,
+            subcategory=utilities,
+            tx_date="2026-07-25",
+            amount="120.00",
+        )
+        resp = self.client.get(reverse("report-spending-monthly"))
+        [housing] = resp.data["months"][0]["categories"]
+        self.assertEqual(Decimal(str(housing["total"])), Decimal("2420.00"))
+        self.assertEqual(
+            sorted(
+                (s["id"], Decimal(str(s["total"]))) for s in housing["subcategories"]
+            ),
+            sorted(
+                [
+                    (self.rent.id, Decimal("2300.00")),
+                    (utilities.id, Decimal("120.00")),
+                ]
+            ),
+        )
+
     def test_cashflow_tracks_net_worth_not_budget(self):
         """Cashflow ignores the contribution (a transfer — net worth unchanged)
         and counts the fund spend (money really left), so net == Δ net worth."""

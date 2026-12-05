@@ -2,7 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { SvelteURLSearchParams } from 'svelte/reactivity';
+	import { SvelteSet, SvelteURLSearchParams } from 'svelte/reactivity';
 	import { auth } from '$lib/auth/auth.store.svelte';
 	import { ApiError } from '$lib/api/client';
 	import {
@@ -47,6 +47,26 @@
 	let focus = $state<{ ids: number[]; seq: number } | null>(null);
 	function focusCategories(ids: number[]) {
 		focus = { ids, seq: (focus?.seq ?? 0) + 1 };
+	}
+
+	// Subcategories the user unticked in the list. Kept by id across periods and
+	// visits (local storage), so a filter like "without Rent" sticks.
+	const EXCLUDED_KEY = 'spending.excluded';
+	function readExcluded(): number[] {
+		try {
+			const v = JSON.parse(localStorage.getItem(EXCLUDED_KEY) ?? '[]');
+			return Array.isArray(v) ? v.filter((id) => Number.isInteger(id)) : [];
+		} catch {
+			return [];
+		}
+	}
+	const excluded = new SvelteSet<number>(typeof window === 'undefined' ? [] : readExcluded());
+	function toggleSubcategories(ids: number[], include: boolean) {
+		for (const id of ids) {
+			if (include) excluded.delete(id);
+			else excluded.add(id);
+		}
+		localStorage.setItem(EXCLUDED_KEY, JSON.stringify([...excluded]));
 	}
 
 	let spendingReqId = 0;
@@ -149,6 +169,7 @@
 					error={trendError}
 					{label}
 					highlight={trendHighlight}
+					{excluded}
 					oncategoryclick={focusCategories}
 				/>
 			</div>
@@ -160,6 +181,8 @@
 					{label}
 					transactionsQuery={categoryQuery}
 					{focus}
+					{excluded}
+					ontoggle={toggleSubcategories}
 				/>
 			</div>
 		</div>

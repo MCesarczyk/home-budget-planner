@@ -72,6 +72,89 @@ describe('SpendingSummary', () => {
 			.toHaveAttribute('href', '/transactions?subcategory=10');
 	});
 
+	it('has no checkboxes without ontoggle', async () => {
+		render(SpendingSummary, { report, loading: false, error: '', label: 'This month' });
+		await expect.element(page.getByText('Food')).toBeInTheDocument();
+		expect(page.getByRole('checkbox').elements()).toHaveLength(0);
+	});
+
+	it('leaves excluded subcategories out of the totals', async () => {
+		render(SpendingSummary, {
+			report,
+			loading: false,
+			error: '',
+			label: 'This month',
+			excluded: new Set([20]),
+			ontoggle: () => {}
+		});
+
+		await expect.element(page.getByText('Total of selected')).toBeInTheDocument();
+		await expect.element(page.getByText('200.00').first()).toBeInTheDocument();
+		await expect.element(page.getByText('300.00')).not.toBeInTheDocument();
+		await expect
+			.element(page.getByRole('checkbox', { name: 'Include Transport' }))
+			.not.toBeChecked();
+		await expect.element(page.getByRole('checkbox', { name: 'Include Food' })).toBeChecked();
+	});
+
+	it('shows a partly ticked category as indeterminate with the included total', async () => {
+		render(SpendingSummary, {
+			report: {
+				...report,
+				total: '250.00',
+				categories: [
+					{
+						id: 1,
+						name: 'Food',
+						kind: 'expense',
+						total: '250.00',
+						subcategories: [
+							{ id: 10, name: 'Groceries', total: '200.00' },
+							{ id: 11, name: 'Restaurants', total: '50.00' }
+						]
+					}
+				]
+			},
+			loading: false,
+			error: '',
+			label: 'This month',
+			excluded: new Set([11]),
+			ontoggle: () => {}
+		});
+
+		const food = page.getByRole('checkbox', { name: 'Include Food' });
+		await expect.element(food).toBePartiallyChecked();
+		expect(page.getByText('200.00').elements()).toHaveLength(2); // total + Food
+		await page.getByRole('button', { name: /Food/ }).click();
+		await expect
+			.element(page.getByRole('checkbox', { name: 'Include Restaurants' }))
+			.not.toBeChecked();
+	});
+
+	it('reports which subcategories a checkbox includes or excludes', async () => {
+		const ontoggle = vi.fn();
+		render(SpendingSummary, {
+			report,
+			loading: false,
+			error: '',
+			label: 'This month',
+			excluded: new Set([20]),
+			ontoggle
+		});
+
+		await page.getByRole('checkbox', { name: 'Include Food' }).click();
+		expect(ontoggle).toHaveBeenLastCalledWith([10], false);
+		await page.getByRole('checkbox', { name: 'Include Transport' }).click();
+		expect(ontoggle).toHaveBeenLastCalledWith([20], true);
+
+		await page.getByRole('button', { name: /Food/ }).click();
+		await page.getByRole('checkbox', { name: 'Include Groceries' }).click();
+		expect(ontoggle).toHaveBeenLastCalledWith([10], false);
+
+		await page.getByRole('button', { name: 'Select all' }).click();
+		expect(ontoggle).toHaveBeenLastCalledWith([10, 20], true);
+	});
+
 	it('unfolds the categories in a focus request, again when seq changes', async () => {
 		const props = $state({
 			report,

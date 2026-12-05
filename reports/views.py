@@ -182,12 +182,19 @@ def _spending_breakdown(qs, trunc, fmt, key):
 
     Returns (categories, periods): every category in the range, largest total
     first; and one entry per period that has spending — `{key: fmt(period),
-    total, categories: [{id, total}]}` — carrying only the categories it has."""
+    total, categories: [{id, total, subcategories: [{id, total}]}]}` — carrying
+    only the categories (and subcategories) it has. The subcategory split lets
+    the client leave individual subcategories out of the chart."""
     rows = (
         qs.annotate(period=trunc("tx_date"))
-        .values("period", "subcategory__category__id", "subcategory__category__name")
+        .values(
+            "period",
+            "subcategory__id",
+            "subcategory__category__id",
+            "subcategory__category__name",
+        )
         .annotate(total=Sum("amount"))
-        .order_by("period", "subcategory__category__name")
+        .order_by("period", "subcategory__category__name", "subcategory__id")
     )
 
     categories = {}
@@ -203,13 +210,15 @@ def _spending_breakdown(qs, trunc, fmt, key):
         period = periods.setdefault(
             label, {key: label, "total": ZERO, "categories": {}}
         )
-        period["categories"][cid] = r["total"]
+        pcat = period["categories"].setdefault(
+            cid, {"id": cid, "total": ZERO, "subcategories": []}
+        )
+        pcat["subcategories"].append({"id": r["subcategory__id"], "total": r["total"]})
+        pcat["total"] += r["total"]
         period["total"] += r["total"]
 
     for period in periods.values():
-        period["categories"] = [
-            {"id": cid, "total": total} for cid, total in period["categories"].items()
-        ]
+        period["categories"] = list(period["categories"].values())
 
     ordered = sorted(categories.values(), key=lambda c: (-c["total"], c["name"]))
     return ordered, list(periods.values())

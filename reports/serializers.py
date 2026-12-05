@@ -54,9 +54,15 @@ class SpendingMonthlyCategorySerializer(serializers.Serializer):
     total = serializers.DecimalField(**_MONEY)
 
 
+class SpendingPeriodSubcategorySerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    total = serializers.DecimalField(**_MONEY)
+
+
 class SpendingMonthCategorySerializer(serializers.Serializer):
     id = serializers.IntegerField()
     total = serializers.DecimalField(**_MONEY)
+    subcategories = SpendingPeriodSubcategorySerializer(many=True)
 
 
 class SpendingMonthSerializer(serializers.Serializer):
