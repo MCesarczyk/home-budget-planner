@@ -157,8 +157,8 @@ A savings goal an account can be earmarked toward. **Full CRUD.**
 - `DELETE` returns **409** if any account still references the purpose.
 - `is_off_budget` marks the accounts under this purpose as sitting **outside** the
   budget: money moved *into* them counts as spending (it is set aside), money moved
-  or spent *out of* them does not (it was counted on the way in). Affects only the
-  budget-progress aggregation (not spending or cashflow) — see §4.6.
+  or spent *out of* them does not (it was counted on the way in). Affects the
+  spending and budget-progress aggregations (not cashflow) — see §4.6.
 
 ```json
 { "id": 1, "name": "Emergency Fund", "description": "3-6 months of expenses", "target_amount": "20000.00", "is_off_budget": false }
@@ -345,8 +345,8 @@ are excluded** from spending and cashflow (they're internal moves that net to
 zero); spending is expense-only.
 
 **Off-budget accounts.** An account whose purpose has `is_off_budget: true` sits
-outside the budget, which shifts where the expense boundary falls in budget
-progress (spending and cashflow are unaffected — see below):
+outside the budget, which shifts where the expense boundary falls in spending and
+budget progress (cashflow is unaffected — see below):
 
 | Transaction | Counts as |
 |---|---|
@@ -375,11 +375,12 @@ with subtotals. Liability balances are negative, so
 
 **`GET /api/v1/reports/spending/?date_from=&date_to=`** — expenses grouped by
 category, with a subcategory breakdown, over an optional inclusive date range.
-Gives the whole picture of money spent: like cashflow's expense side, it counts
-money leaving **any** account to the outside — off-budget accounts included (a
-fund's purpose-spend shows up here) — and ignores every account-to-account
-transfer, including a contribution into an off-budget fund. So `total` equals the
-cashflow `expense` total for the same range.
+On the off-budget boundary above: money moved into an off-budget fund counts,
+spending out of a fund does not. An *uncategorised* transfer into a fund is listed
+under a synthetic category `{ "id": 0, "name": "Transfers to funds", "kind":
+"transfer" }` whose subcategories are the destination accounts (`id` = −account
+id). The monthly and daily variants below use the same rules and report that
+group as category `0`.
 ```json
 {
   "date_from": null, "date_to": null,

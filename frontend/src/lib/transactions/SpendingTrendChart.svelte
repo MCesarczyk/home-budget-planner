@@ -6,7 +6,8 @@
 		loading,
 		error,
 		label,
-		highlight = null
+		highlight = null,
+		oncategoryclick
 	}: {
 		/** A monthly report draws a bar per month; a daily one a bar per day. */
 		report: SpendingMonthlyReport | SpendingDailyReport | null;
@@ -15,6 +16,11 @@
 		label: string;
 		/** Period key to emphasise — "YYYY-MM" (monthly) or "YYYY-MM-DD" (daily). */
 		highlight?: string | null;
+		/**
+		 * When given, bar segments and legend entries are clickable and report the
+		 * category ids they stand for (all folded ids for "Other").
+		 */
+		oncategoryclick?: (categoryIds: number[]) => void;
 	} = $props();
 
 	// Eight categorical slots in fixed order (validated for colour-vision
@@ -84,6 +90,8 @@
 		name: string;
 		color: string;
 		total: number;
+		/** Category ids this series stands for: its own, or every folded one for "Other". */
+		memberIds: number[];
 	}
 
 	let series = $derived.by<Series[]>(() => {
@@ -94,7 +102,8 @@
 			id: c.id,
 			name: c.name,
 			color: `var(--s${i + 1})`,
-			total: Number(c.total)
+			total: Number(c.total),
+			memberIds: [c.id]
 		}));
 		const rest = cats.slice(named.length);
 		if (rest.length) {
@@ -102,7 +111,8 @@
 				id: OTHER_ID,
 				name: `Other (${rest.length})`,
 				color: 'var(--s-other)',
-				total: rest.reduce((s, c) => s + Number(c.total), 0)
+				total: rest.reduce((s, c) => s + Number(c.total), 0),
+				memberIds: rest.map((c) => c.id)
 			});
 		}
 		return out;
@@ -181,6 +191,8 @@
 		h: number;
 		color: string;
 		top: boolean;
+		/** Index into `series`. */
+		series: number;
 	}
 
 	// Stack bottom-up in series order (largest category at the baseline), with a
@@ -193,7 +205,7 @@
 			const full = v * ppu;
 			const h = Math.max(0.5, full - (out.length ? GAP : 0));
 			y -= full;
-			out.push({ y, h, color: series[i].color, top: false });
+			out.push({ y, h, color: series[i].color, top: false, series: i });
 		});
 		if (out.length) out[out.length - 1].top = true;
 		return out;
@@ -207,6 +219,19 @@
 
 	let hovered = $state<number | null>(null);
 	let showTable = $state(false);
+	let svgEl = $state<SVGSVGElement | null>(null);
+
+	// The hit rect sits above the bar, so resolve which segment was clicked from
+	// the pointer's height in SVG coordinates.
+	function onPeriodClick(e: MouseEvent, row: PeriodRow) {
+		if (!oncategoryclick || !svgEl) return;
+		const ctm = svgEl.getScreenCTM();
+		if (!ctm) return;
+		const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(ctm.inverse());
+		// Each segment owns its 2px gap below it, so a click there still counts.
+		const seg = segments(row).find((s) => pt.y >= s.y && pt.y <= s.y + s.h + GAP);
+		if (seg) oncategoryclick(series[seg.series].memberIds);
+	}
 </script>
 
 <div
@@ -236,15 +261,30 @@
 				aria-label="Categories"
 			>
 				{#each series as s (s.id)}
-					<li class="flex items-center gap-1.5">
-						<span class="inline-block h-2.5 w-2.5 rounded-sm" style:background-color={s.color}
-						></span>{s.name}
+					<li>
+						{#if oncategoryclick}
+							<button
+								type="button"
+								onclick={() => oncategoryclick(s.memberIds)}
+								aria-label="Show {s.name} in the list"
+								class="flex items-center gap-1.5 rounded hover:text-slate-900 dark:hover:text-slate-100"
+							>
+								<span class="inline-block h-2.5 w-2.5 rounded-sm" style:background-color={s.color}
+								></span>{s.name}
+							</button>
+						{:else}
+							<span class="flex items-center gap-1.5">
+								<span class="inline-block h-2.5 w-2.5 rounded-sm" style:background-color={s.color}
+								></span>{s.name}
+							</span>
+						{/if}
 					</li>
 				{/each}
 			</ul>
 
 			<div class="relative">
 				<svg
+					bind:this={svgEl}
 					viewBox="0 0 {W} {H}"
 					class="w-full"
 					role="img"
@@ -308,7 +348,8 @@
 								{fmtAxis(row.key)}
 							</text>
 						{/if}
-						<!-- Full-height hit target, wider than the bar itself. -->
+						<!-- Full-height hit target, wider than the bar itself. Clicks map to a
+						     segment; the legend buttons are the keyboard path. -->
 						<rect
 							x={PAD_L + slotW * i}
 							y={PAD_T}
@@ -317,8 +358,10 @@
 							fill="transparent"
 							role="presentation"
 							data-testid="period-hit"
+							class={oncategoryclick ? 'cursor-pointer' : undefined}
 							onmouseenter={() => (hovered = i)}
 							onmouseleave={() => (hovered = null)}
+							onclick={(e) => onPeriodClick(e, row)}
 						/>
 					{/each}
 				</svg>

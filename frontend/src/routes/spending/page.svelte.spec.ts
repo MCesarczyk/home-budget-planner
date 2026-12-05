@@ -130,6 +130,22 @@ describe('spending page', () => {
 			.toHaveAttribute('href', '/transactions?mode=year&year=2024');
 	});
 
+	it('unfolds a category in the list when it is clicked on the chart', async () => {
+		fetchSpendingDaily.mockResolvedValue({
+			date_from: null,
+			date_to: null,
+			categories: [{ id: 3, name: 'Housing', total: '1500.00' }],
+			days: [{ date: '2026-11-02', total: '1500.00', categories: [{ id: 3, total: '1500.00' }] }]
+		});
+		render(Page);
+
+		await page.getByRole('button', { name: 'Show Housing in the list' }).click();
+		await expect
+			.element(page.getByRole('button', { name: /Housing/, expanded: true }))
+			.toBeInTheDocument();
+		await expect.element(page.getByText('Rent')).toBeInTheDocument();
+	});
+
 	it('shows the error detail when a report fails', async () => {
 		fetchSpending.mockRejectedValue(new ApiError(500, 'Boom'));
 		render(Page);

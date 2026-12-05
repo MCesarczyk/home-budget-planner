@@ -42,6 +42,13 @@
 	let trendLoading = $state(true);
 	let trendError = $state('');
 
+	// A chart click asks the summary to unfold those categories; `seq` makes a
+	// repeated click on the same category count again.
+	let focus = $state<{ ids: number[]; seq: number } | null>(null);
+	function focusCategories(ids: number[]) {
+		focus = { ids, seq: (focus?.seq ?? 0) + 1 };
+	}
+
 	let spendingReqId = 0;
 	let trendReqId = 0;
 
@@ -149,6 +156,7 @@
 					error={trendError}
 					{label}
 					highlight={trendHighlight}
+					oncategoryclick={focusCategories}
 				/>
 			</div>
 			<div class="lg:col-span-1">
@@ -158,6 +166,7 @@
 					error={spendingError}
 					{label}
 					transactionsQuery={categoryQuery}
+					{focus}
 				/>
 			</div>
 		</div>
