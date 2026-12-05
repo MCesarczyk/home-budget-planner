@@ -124,10 +124,6 @@ describe('spending page', () => {
 		await expect
 			.element(page.getByRole('link', { name: /Groceries/ }))
 			.toHaveAttribute('href', '/transactions?mode=year&year=2024&subcategory=10');
-
-		await expect
-			.element(page.getByRole('link', { name: 'View transactions →' }))
-			.toHaveAttribute('href', '/transactions?mode=year&year=2024');
 	});
 
 	it('unfolds a category in the list when it is clicked on the chart', async () => {

@@ -230,16 +230,6 @@ describe('transactions page', () => {
 		);
 	});
 
-	it('links to the spending page for the same period', async () => {
-		fetchTransactions.mockResolvedValue(envelope([]));
-		setUrl('/transactions?mode=year&year=2024&category=1');
-		render(Page);
-
-		await expect
-			.element(page.getByRole('link', { name: 'Spending →' }))
-			.toHaveAttribute('href', '/spending?mode=year&year=2024');
-	});
-
 	it('reads its filters from the URL on load (deep link)', async () => {
 		fetchTransactions.mockResolvedValue(envelope([]));
 		setUrl('/transactions?month=2023-12&category=1');

@@ -13,12 +13,7 @@
 		type DateRange,
 		type TransactionFilters
 	} from '$lib/transactions/api';
-	import {
-		parsePeriod,
-		periodQuery,
-		periodRange,
-		type PeriodMode
-	} from '$lib/transactions/helpers';
+	import { parsePeriod, periodRange, type PeriodMode } from '$lib/transactions/helpers';
 	import type { Category, Subcategory, Transaction } from '$lib/transactions/types';
 	import PeriodSwitcher from '$lib/transactions/PeriodSwitcher.svelte';
 	import TransactionModal from '$lib/transactions/TransactionModal.svelte';
@@ -58,7 +53,6 @@
 	});
 
 	let dateRange = $derived<DateRange>(periodRange(period));
-	let spendingHref = $derived(resolve(`/spending?${periodQuery(period)}`));
 
 	let filters = $derived<TransactionFilters>({
 		...dateRange,
@@ -226,12 +220,6 @@
 					</select>
 				</div>
 
-				<a
-					href={spendingHref}
-					class="w-full rounded-md px-3 py-1.5 text-center text-sm font-medium whitespace-nowrap text-slate-600 ring-1 ring-slate-300 hover:bg-slate-100 sm:w-auto dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800"
-				>
-					Spending →
-				</a>
 				<button
 					type="button"
 					onclick={openNew}

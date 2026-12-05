@@ -58,7 +58,6 @@
 		period.mode === 'month' && period.month === currentMonth() ? today() : null
 	);
 
-	let transactionsHref = $derived(resolve(`/transactions?${periodQuery(period)}`));
 	function categoryQuery(filter: { category?: number; subcategory?: number }): string {
 		return periodQuery(period, filter);
 	}
@@ -140,12 +139,6 @@
 				onmonth={(month) => navigate({ month })}
 				onyear={(year) => navigate({ year })}
 			/>
-			<a
-				href={transactionsHref}
-				class="w-full rounded-md px-3 py-1.5 text-center text-sm font-medium whitespace-nowrap text-slate-600 ring-1 ring-slate-300 hover:bg-slate-100 sm:w-auto dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800"
-			>
-				View transactions →
-			</a>
 		</div>
 
 		<div class="grid gap-4 lg:grid-cols-3">
