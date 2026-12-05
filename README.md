@@ -141,10 +141,16 @@ budgeted for on the month it was set aside, so the expense boundary moves:
 | anything sourced *from* an off-budget account | nothing — counted on the way in |
 | off-budget → off-budget (matured deposit rolled over) | nothing |
 
-Spending and budget progress share this boundary. Spending also lists
-*uncategorised* transfers into an off-budget account, grouped under "Transfers to
-funds" per destination account. Cashflow instead measures net worth: every
-account-to-account transfer is ignored and external flows on any account count.
+This boundary is used by **budget progress**. The **spending** report shows *actual* spending instead: every purchase or bill
+from any account (off-budget funds included — spending out of a fund is when that
+money is really spent), plus transfers out of a checking account to your own
+accounts (savings, investments, loan / mortgage payments). Moving money into an
+off-budget fund is not spending (it is only set aside), and transfers that don't
+start in checking (savings → checking, fund → checking) are ignored.
+Uncategorised counted transfers are grouped under "Transfers to own accounts" per
+destination account.
+Cashflow measures net worth: every account-to-account transfer is ignored and
+external flows on any account count.
 The shared predicates live in `transactions/aggregation.py`, so spending, cashflow,
 and budget progress cannot drift apart. This is also why a **transfer may carry a
 subcategory** — that is how a contribution gets budgeted.
