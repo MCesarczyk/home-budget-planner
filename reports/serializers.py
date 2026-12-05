@@ -47,6 +47,47 @@ class SpendingReportSerializer(serializers.Serializer):
     categories = SpendingCategorySerializer(many=True)
 
 
+# --- Spending per month by category ------------------------------------------
+class SpendingMonthlyCategorySerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+    total = serializers.DecimalField(**_MONEY)
+
+
+class SpendingMonthCategorySerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    total = serializers.DecimalField(**_MONEY)
+
+
+class SpendingMonthSerializer(serializers.Serializer):
+    month = serializers.CharField()  # "YYYY-MM"
+    total = serializers.DecimalField(**_MONEY)
+    categories = SpendingMonthCategorySerializer(many=True)
+
+
+class SpendingMonthlyReportSerializer(serializers.Serializer):
+    date_from = serializers.DateField(allow_null=True)
+    date_to = serializers.DateField(allow_null=True)
+    # Every category in the range, largest total first.
+    categories = SpendingMonthlyCategorySerializer(many=True)
+    months = SpendingMonthSerializer(many=True)
+
+
+# --- Spending per day by category --------------------------------------------
+class SpendingDaySerializer(serializers.Serializer):
+    date = serializers.CharField()  # "YYYY-MM-DD"
+    total = serializers.DecimalField(**_MONEY)
+    categories = SpendingMonthCategorySerializer(many=True)
+
+
+class SpendingDailyReportSerializer(serializers.Serializer):
+    date_from = serializers.DateField(allow_null=True)
+    date_to = serializers.DateField(allow_null=True)
+    # Every category in the range, largest total first.
+    categories = SpendingMonthlyCategorySerializer(many=True)
+    days = SpendingDaySerializer(many=True)
+
+
 # --- Cashflow (income vs expense over time) ----------------------------------
 class CashflowMonthSerializer(serializers.Serializer):
     month = serializers.CharField()  # "YYYY-MM"

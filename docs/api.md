@@ -157,8 +157,8 @@ A savings goal an account can be earmarked toward. **Full CRUD.**
 - `DELETE` returns **409** if any account still references the purpose.
 - `is_off_budget` marks the accounts under this purpose as sitting **outside** the
   budget: money moved *into* them counts as spending (it is set aside), money moved
-  or spent *out of* them does not (it was counted on the way in). Affects the
-  spending and budget-progress aggregations (not cashflow) — see §4.6.
+  or spent *out of* them does not (it was counted on the way in). Affects only the
+  budget-progress aggregation (not spending or cashflow) — see §4.6.
 
 ```json
 { "id": 1, "name": "Emergency Fund", "description": "3-6 months of expenses", "target_amount": "20000.00", "is_off_budget": false }
@@ -345,8 +345,8 @@ are excluded** from spending and cashflow (they're internal moves that net to
 zero); spending is expense-only.
 
 **Off-budget accounts.** An account whose purpose has `is_off_budget: true` sits
-outside the budget, which shifts where the expense boundary falls in spending and
-budget progress (cashflow is unaffected — see below):
+outside the budget, which shifts where the expense boundary falls in budget
+progress (spending and cashflow are unaffected — see below):
 
 | Transaction | Counts as |
 |---|---|
@@ -375,6 +375,11 @@ with subtotals. Liability balances are negative, so
 
 **`GET /api/v1/reports/spending/?date_from=&date_to=`** — expenses grouped by
 category, with a subcategory breakdown, over an optional inclusive date range.
+Gives the whole picture of money spent: like cashflow's expense side, it counts
+money leaving **any** account to the outside — off-budget accounts included (a
+fund's purpose-spend shows up here) — and ignores every account-to-account
+transfer, including a contribution into an off-budget fund. So `total` equals the
+cashflow `expense` total for the same range.
 ```json
 {
   "date_from": null, "date_to": null,
@@ -386,6 +391,26 @@ category, with a subcategory breakdown, over an optional inclusive date range.
 }
 ```
 
+**`GET /api/v1/reports/spending/monthly/?date_from=&date_to=`** — the same
+spending boundary as above, broken down per month and category (drives the
+"Spending by month" chart in the year and all-time views). `categories` lists every category in the range,
+largest total first; each month carries only the categories it has.
+```json
+{
+  "date_from": "2026-01-01", "date_to": "2026-12-31",
+  "categories": [ { "id": 3, "name": "Housing", "total": "18000.00" } ],
+  "months": [
+    { "month": "2026-01", "total": "1500.00",
+      "categories": [ { "id": 3, "total": "1500.00" } ] }
+  ]
+}
+```
+
+**`GET /api/v1/reports/spending/daily/?date_from=&date_to=`** — the daily
+counterpart (drives "Spending by day" in the month view): identical, but keyed
+per day — `days: [ { "date": "2026-11-03", "total": "…", "categories": [ { "id", "total" } ] } ]`.
+Only days with spending are listed.
+
 **`GET /api/v1/reports/cashflow/?date_from=&date_to=`** — monthly income / expense /
 net over an optional inclusive date range, plus grand totals. Measured at the
 **net-worth** boundary: income is money entering any account from outside, expense
@@ -396,7 +421,7 @@ change in net worth over the range.
 ```json
 {
   "date_from": null, "date_to": null,
-  "months": [ { "month": "2023-12", "income": "3751.70", "expense": "3778.50", "net": "-26.80" } ],
+  "months": [ { "month": "2026-12", "income": "3751.70", "expense": "3778.50", "net": "-26.80" } ],
   "totals": { "income": "20928.42", "expense": "16825.25", "net": "4103.17" }
 }
 ```

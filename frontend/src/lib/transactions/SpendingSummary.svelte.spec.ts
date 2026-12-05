@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { page } from 'vitest/browser';
 import SpendingSummary from './SpendingSummary.svelte';
 import type { SpendingReport } from './types';
+
+vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
 
 const report: SpendingReport = {
 	date_from: '2026-07-01',
@@ -42,6 +44,32 @@ describe('SpendingSummary', () => {
 		await expect.element(page.getByText('Groceries')).not.toBeInTheDocument();
 		await page.getByRole('button', { name: /Food/ }).click();
 		await expect.element(page.getByText('Groceries')).toBeInTheDocument();
+	});
+
+	it('renders no transaction links by default', async () => {
+		render(SpendingSummary, { report, loading: false, error: '', label: 'This month' });
+		await expect.element(page.getByText('Food')).toBeInTheDocument();
+		expect(page.getByRole('link').elements()).toHaveLength(0);
+	});
+
+	it('links categories and subcategories when transactionsQuery is given', async () => {
+		render(SpendingSummary, {
+			report,
+			loading: false,
+			error: '',
+			label: 'This month',
+			transactionsQuery: (f: { category?: number; subcategory?: number }) =>
+				f.category ? `category=${f.category}` : `subcategory=${f.subcategory}`
+		});
+
+		await expect
+			.element(page.getByRole('link', { name: 'Show Transport transactions' }))
+			.toHaveAttribute('href', '/transactions?category=2');
+
+		await page.getByRole('button', { name: /Food/ }).click();
+		await expect
+			.element(page.getByRole('link', { name: /Groceries/ }))
+			.toHaveAttribute('href', '/transactions?subcategory=10');
 	});
 
 	it('renders the empty state when there is no spending', async () => {

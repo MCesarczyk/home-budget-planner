@@ -24,7 +24,6 @@ vi.mock('$lib/transactions/api', () => ({
 	fetchTransactions: vi.fn(),
 	fetchCategories: vi.fn(),
 	fetchSubcategories: vi.fn(),
-	fetchSpending: vi.fn(),
 	fetchAccounts: vi.fn(),
 	createTransaction: vi.fn(),
 	updateTransaction: vi.fn(),
@@ -35,10 +34,7 @@ vi.mock('$lib/transactions/api', () => ({
 const fetchTransactions = vi.mocked(api.fetchTransactions);
 const fetchCategories = vi.mocked(api.fetchCategories);
 const fetchSubcategories = vi.mocked(api.fetchSubcategories);
-const fetchSpending = vi.mocked(api.fetchSpending);
 const fetchAccounts = vi.mocked(api.fetchAccounts);
-
-const emptyReport = { date_from: null, date_to: null, total: '0.00', categories: [] };
 
 const categories: Category[] = [
 	{ id: 1, name: 'Food', kind: 'expense' },
@@ -94,7 +90,6 @@ beforeEach(async () => {
 	resetNav();
 	fetchCategories.mockResolvedValue(categories);
 	fetchSubcategories.mockResolvedValue(subcategories);
-	fetchSpending.mockResolvedValue(emptyReport);
 	fetchAccounts.mockResolvedValue([]);
 	auth.user = { id: 1, username: 'ada', email: 'a@b.c', is_staff: false };
 	auth.loading = false;
@@ -235,35 +230,14 @@ describe('transactions page', () => {
 		);
 	});
 
-	it('loads the spending report for the current period', async () => {
+	it('links to the spending page for the same period', async () => {
 		fetchTransactions.mockResolvedValue(envelope([]));
+		setUrl('/transactions?mode=year&year=2024&category=1');
 		render(Page);
 
-		await expect.element(page.getByText('No transactions this month.')).toBeInTheDocument();
-		expect(fetchSpending).toHaveBeenCalledWith(monthRange(currentMonth()));
-
-		await page.getByRole('button', { name: 'Year' }).click();
-		await vi.waitFor(() =>
-			expect(fetchSpending).toHaveBeenLastCalledWith(yearRange(currentYear()))
-		);
-	});
-
-	it('does not re-scope the spending report by the category filter (dates only)', async () => {
-		fetchTransactions.mockResolvedValue(envelope([]));
-		render(Page);
-
-		await expect.element(page.getByText('No transactions this month.')).toBeInTheDocument();
-		const before = fetchSpending.mock.calls.length;
-
-		await page.getByRole('combobox', { name: 'Category', exact: true }).selectOptions('1');
-		await vi.waitFor(() =>
-			expect(fetchTransactions).toHaveBeenLastCalledWith(
-				{ ...monthRange(currentMonth()), category: 1 },
-				1
-			)
-		);
-
-		expect(fetchSpending.mock.calls.length).toBe(before);
+		await expect
+			.element(page.getByRole('link', { name: 'Spending →' }))
+			.toHaveAttribute('href', '/spending?mode=year&year=2024');
 	});
 
 	it('reads its filters from the URL on load (deep link)', async () => {

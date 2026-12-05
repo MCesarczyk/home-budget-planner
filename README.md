@@ -141,8 +141,11 @@ budgeted for on the month it was set aside, so the expense boundary moves:
 | anything sourced *from* an off-budget account | nothing — counted on the way in |
 | off-budget → off-budget (matured deposit rolled over) | nothing |
 
-The shared predicates live in `transactions/aggregation.py`, so spending, cashflow,
-and budget progress cannot drift apart. This is also why a **transfer may carry a
+This boundary applies to **budget progress only**. The spending report (and
+cashflow) show the whole picture: money leaving any account to the outside counts,
+off-budget accounts included, and account-to-account transfers (including fund
+contributions) do not. The shared predicates live in `transactions/aggregation.py`,
+so spending, cashflow, and budget progress cannot drift apart. This is also why a **transfer may carry a
 subcategory** — that is how a contribution gets budgeted.
 
 ## API
@@ -156,7 +159,7 @@ writing a client.
 |---|---|
 | `purposes/` `accounts/` `categories/` `subcategories/` `transactions/` `budget-plans/` | CRUD |
 | `budget-plans/{id}/progress/`, `budget-plans/current/progress/` | plan vs actual |
-| `reports/net-worth/` `reports/spending/` `reports/cashflow/` `reports/purposes/` | aggregations |
+| `reports/net-worth/` `reports/spending/` `reports/spending/monthly/` `reports/spending/daily/` `reports/cashflow/` `reports/purposes/` | aggregations |
 | `auth/csrf/` `auth/login/` `auth/refresh/` `auth/logout/` `auth/me/` | session |
 | `health/` `schema/` `docs/` `redoc/` | public, no auth |
 
@@ -165,7 +168,8 @@ writing a client.
 | | |
 |---|---|
 | `/` | Settings — accounts, purposes, categories, subcategories |
-| `/transactions` | history with filters, plus spending summary |
+| `/transactions` | history with period and category filters; add / edit transactions |
+| `/spending` | spending by category for a period, with a per-day (month view) or per-month (year / all-time) chart; categories link to their filtered transactions |
 | `/budget` | monthly plan and realisation progress |
 | `/finances` | net worth and savings-purpose progress |
 | `/login` | sign in |

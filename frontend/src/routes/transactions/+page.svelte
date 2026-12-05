@@ -7,7 +7,6 @@
 	import { ApiError } from '$lib/api/client';
 	import {
 		fetchCategories,
-		fetchSpending,
 		fetchSubcategories,
 		fetchTransactions,
 		PAGE_SIZE,
@@ -15,30 +14,20 @@
 		type TransactionFilters
 	} from '$lib/transactions/api';
 	import {
-		currentMonth,
-		currentYear,
-		monthRange,
-		shiftMonth,
-		shiftYear,
-		yearRange
+		parsePeriod,
+		periodQuery,
+		periodRange,
+		type PeriodMode
 	} from '$lib/transactions/helpers';
-	import type { Category, SpendingReport, Subcategory, Transaction } from '$lib/transactions/types';
-	import SpendingSummary from '$lib/transactions/SpendingSummary.svelte';
+	import type { Category, Subcategory, Transaction } from '$lib/transactions/types';
+	import PeriodSwitcher from '$lib/transactions/PeriodSwitcher.svelte';
 	import TransactionModal from '$lib/transactions/TransactionModal.svelte';
 	import { createMediaQuery, SM_QUERY } from '$lib/responsive.svelte';
-
-	type Mode = 'all' | 'month' | 'year';
 
 	const wide = createMediaQuery(SM_QUERY);
 
 	let params = $derived(page.url.searchParams);
-	let mode = $derived<Mode>(
-		(['all', 'month', 'year'].includes(params.get('mode') ?? '')
-			? params.get('mode')
-			: 'month') as Mode
-	);
-	let month = $derived(params.get('month') || currentMonth());
-	let year = $derived(params.get('year') || currentYear());
+	let period = $derived(parsePeriod(params));
 	let categoryId = $derived(params.get('category') ?? '');
 	let subcategoryId = $derived(params.get('subcategory') ?? '');
 	let pageNum = $derived(Math.max(1, Number(params.get('page')) || 1));
@@ -51,19 +40,11 @@
 	let categories = $state<Category[]>([]);
 	let subcategories = $state<Subcategory[]>([]);
 
-	let spending = $state<SpendingReport | null>(null);
-	let spendingLoading = $state(true);
-	let spendingError = $state('');
-
 	let modalOpen = $state(false);
 	let editing = $state<Transaction | null>(null);
 
 	let reqId = 0;
-	let spendingReqId = 0;
 	let totalPages = $derived(Math.max(1, Math.ceil(count / PAGE_SIZE)));
-	let periodLabel = $derived(
-		mode === 'month' ? 'This month' : mode === 'year' ? 'This year' : 'All time'
-	);
 	let subcategoryOptions = $derived(
 		categoryId ? subcategories.filter((s) => s.category === Number(categoryId)) : subcategories
 	);
@@ -76,9 +57,8 @@
 		if (auth.isAuthenticated) loadOptions();
 	});
 
-	let dateRange = $derived<DateRange>(
-		mode === 'month' ? monthRange(month) : mode === 'year' ? yearRange(year) : {}
-	);
+	let dateRange = $derived<DateRange>(periodRange(period));
+	let spendingHref = $derived(resolve(`/spending?${periodQuery(period)}`));
 
 	let filters = $derived<TransactionFilters>({
 		...dateRange,
@@ -93,28 +73,6 @@
 		if (!auth.isAuthenticated) return;
 		load(filters, pageNum);
 	});
-
-	// The spending report is date-scoped only — it ignores the category filter.
-	$effect(() => {
-		if (!auth.isAuthenticated) return;
-		loadSpending(dateRange);
-	});
-
-	async function loadSpending(range: DateRange) {
-		const id = ++spendingReqId;
-		spendingLoading = true;
-		spendingError = '';
-		try {
-			const data = await fetchSpending(range);
-			if (id !== spendingReqId) return;
-			spending = data;
-		} catch (e) {
-			if (id !== spendingReqId) return;
-			spendingError = e instanceof ApiError ? e.message : 'Failed to load spending.';
-		} finally {
-			if (id === spendingReqId) spendingLoading = false;
-		}
-	}
 
 	async function loadOptions() {
 		try {
@@ -157,7 +115,7 @@
 		});
 	}
 
-	function setMode(next: Mode) {
+	function setMode(next: PeriodMode) {
 		navigate({ mode: next === 'month' ? null : next });
 	}
 	function setMonth(next: string) {
@@ -174,7 +132,6 @@
 	}
 	function reload() {
 		load(filters, pageNum);
-		loadSpending(dateRange);
 	}
 	function openNew() {
 		editing = null;
@@ -196,11 +153,6 @@
 	function nextPage() {
 		if (pageNum < totalPages) navigate({ page: String(pageNum + 1) }, true);
 	}
-
-	const toggleClass = (active: boolean): string =>
-		active
-			? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-			: 'bg-white text-slate-600 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800';
 
 	const badgeClass: Record<Transaction['type'], string> = {
 		income: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300',
@@ -238,87 +190,14 @@
 <main class="min-h-[calc(100vh-3.5rem)] bg-slate-50 p-4 dark:bg-slate-950">
 	<div class="mx-auto max-w-6xl">
 		<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-			<div class="flex w-full flex-col items-center gap-3 sm:flex-row">
-				<div
-					class="grid w-full grid-cols-3 overflow-hidden rounded-md ring-1 ring-slate-300 dark:ring-slate-700"
-				>
-					<button
-						type="button"
-						onclick={() => setMode('all')}
-						class="px-3 py-1.5 text-sm font-medium {toggleClass(mode === 'all')}"
-					>
-						All
-					</button>
-					<button
-						type="button"
-						onclick={() => setMode('month')}
-						class="px-3 py-1.5 text-sm font-medium {toggleClass(mode === 'month')}"
-					>
-						Month
-					</button>
-					<button
-						type="button"
-						onclick={() => setMode('year')}
-						class="px-3 py-1.5 text-sm font-medium {toggleClass(mode === 'year')}"
-					>
-						Year
-					</button>
-				</div>
-
-				{#if mode === 'month'}
-					<div class="inline-flex items-center gap-1">
-						<button
-							type="button"
-							aria-label="Previous month"
-							onclick={() => setMonth(shiftMonth(month, -1))}
-							class="rounded-md px-2 py-1.5 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800"
-						>
-							‹
-						</button>
-						<input
-							type="month"
-							aria-label="Month"
-							value={month}
-							onchange={(e) => setMonth(e.currentTarget.value)}
-							class="rounded-md border-slate-300 bg-white px-2 py-1 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-						/>
-						<button
-							type="button"
-							aria-label="Next month"
-							onclick={() => setMonth(shiftMonth(month, 1))}
-							class="rounded-md px-2 py-1.5 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800"
-						>
-							›
-						</button>
-					</div>
-				{:else if mode === 'year'}
-					<div class="inline-flex items-center gap-1">
-						<button
-							type="button"
-							aria-label="Previous year"
-							onclick={() => setYear(shiftYear(year, -1))}
-							class="rounded-md px-2 py-1.5 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800"
-						>
-							‹
-						</button>
-						<input
-							type="number"
-							aria-label="Year"
-							value={year}
-							onchange={(e) => setYear(e.currentTarget.value)}
-							class="w-20 rounded-md border-slate-300 bg-white px-2 py-1 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-						/>
-						<button
-							type="button"
-							aria-label="Next year"
-							onclick={() => setYear(shiftYear(year, 1))}
-							class="rounded-md px-2 py-1.5 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800"
-						>
-							›
-						</button>
-					</div>
-				{/if}
-			</div>
+			<PeriodSwitcher
+				mode={period.mode}
+				month={period.month}
+				year={period.year}
+				onmode={setMode}
+				onmonth={setMonth}
+				onyear={setYear}
+			/>
 
 			<div class="flex w-full flex-col items-center gap-3 sm:flex-row">
 				<div class="flex w-full gap-3">
@@ -347,6 +226,12 @@
 					</select>
 				</div>
 
+				<a
+					href={spendingHref}
+					class="w-full rounded-md px-3 py-1.5 text-center text-sm font-medium whitespace-nowrap text-slate-600 ring-1 ring-slate-300 hover:bg-slate-100 sm:w-auto dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800"
+				>
+					Spending →
+				</a>
 				<button
 					type="button"
 					onclick={openNew}
@@ -357,8 +242,8 @@
 			</div>
 		</div>
 
-		<div class="grid gap-4 lg:grid-cols-3">
-			<div class="overflow-auto lg:col-span-2">
+		<div>
+			<div class="overflow-auto">
 				<div
 					class="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800"
 				>
@@ -368,9 +253,9 @@
 						<p class="p-8 text-center text-sm text-red-600 dark:text-red-400">{error}</p>
 					{:else if transactions.length === 0}
 						<p class="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
-							{mode === 'month'
+							{period.mode === 'month'
 								? 'No transactions this month.'
-								: mode === 'year'
+								: period.mode === 'year'
 									? 'No transactions this year.'
 									: 'No transactions yet.'}
 						</p>
@@ -497,15 +382,6 @@
 					</div>
 				{/if}
 			</div>
-
-			<aside class="lg:col-span-1">
-				<SpendingSummary
-					report={spending}
-					loading={spendingLoading}
-					error={spendingError}
-					label={periodLabel}
-				/>
-			</aside>
 		</div>
 	</div>
 

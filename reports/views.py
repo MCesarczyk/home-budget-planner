@@ -1,18 +1,14 @@
 from decimal import Decimal
 
 from django.db.models import Sum
-from django.db.models.functions import TruncMonth
+from django.db.models.functions import TruncDay, TruncMonth
 from django.utils.dateparse import parse_date
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from transactions.aggregation import (
-    flow_predicates,
-    net_worth_flow_predicates,
-    off_budget_account_ids,
-)
+from transactions.aggregation import net_worth_flow_predicates
 from transactions.models import Transaction
 from wallets.models import Account, Purpose
 
@@ -20,6 +16,8 @@ from .serializers import (
     CashflowReportSerializer,
     NetWorthSerializer,
     PurposesReportSerializer,
+    SpendingDailyReportSerializer,
+    SpendingMonthlyReportSerializer,
     SpendingReportSerializer,
 )
 
@@ -96,23 +94,32 @@ class NetWorthView(APIView):
         return Response(NetWorthSerializer(data).data)
 
 
+def _spending_queryset(date_from, date_to):
+    """Categorised expenses for the spending reports: money leaving any account
+    to the outside (see SpendingView), optionally bounded by tx_date."""
+    _, expense = net_worth_flow_predicates()
+    qs = Transaction.objects.filter(
+        expense, subcategory__isnull=False, affects_cashflow=True
+    )
+    if date_from:
+        qs = qs.filter(tx_date__gte=date_from)
+    if date_to:
+        qs = qs.filter(tx_date__lte=date_to)
+    return qs
+
+
 class SpendingView(APIView):
-    """Expenses grouped by category (with subcategory breakdown). Money leaving
-    the on-budget world counts — spent externally, or set aside into an
-    off-budget account — while anything sourced from an off-budget account (a
-    fund's purpose-spend or deposit rollover) is excluded."""
+    """Expenses grouped by category (with subcategory breakdown), giving the
+    whole picture of money spent: anything leaving any account to the outside
+    counts — off-budget accounts included (e.g. a fund's purpose-spend).
+    Account-to-account transfers, including contributions into an off-budget
+    fund, are not spending, so nothing is counted twice. The off-budget
+    exclusion applies only to the budget-progress report."""
 
     @extend_schema(parameters=_DATE_PARAMS, responses=SpendingReportSerializer)
     def get(self, request):
         date_from, date_to = _date_bounds(request)
-        _, expense = flow_predicates(off_budget_account_ids())
-        qs = Transaction.objects.filter(
-            expense, subcategory__isnull=False, affects_cashflow=True
-        )
-        if date_from:
-            qs = qs.filter(tx_date__gte=date_from)
-        if date_to:
-            qs = qs.filter(tx_date__lte=date_to)
+        qs = _spending_queryset(date_from, date_to)
 
         rows = (
             qs.values(
@@ -159,12 +166,85 @@ class SpendingView(APIView):
         return Response(SpendingReportSerializer(data).data)
 
 
+def _spending_breakdown(qs, trunc, fmt, key):
+    """Group a spending queryset by period (`trunc` of tx_date) and category.
+
+    Returns (categories, periods): every category in the range, largest total
+    first; and one entry per period that has spending — `{key: fmt(period),
+    total, categories: [{id, total}]}` — carrying only the categories it has."""
+    rows = (
+        qs.annotate(period=trunc("tx_date"))
+        .values("period", "subcategory__category__id", "subcategory__category__name")
+        .annotate(total=Sum("amount"))
+        .order_by("period", "subcategory__category__name")
+    )
+
+    categories = {}
+    periods = {}
+    for r in rows:
+        cid = r["subcategory__category__id"]
+        cat = categories.setdefault(
+            cid,
+            {"id": cid, "name": r["subcategory__category__name"], "total": ZERO},
+        )
+        cat["total"] += r["total"]
+
+        label = r["period"].strftime(fmt)
+        period = periods.setdefault(
+            label, {key: label, "total": ZERO, "categories": []}
+        )
+        period["categories"].append({"id": cid, "total": r["total"]})
+        period["total"] += r["total"]
+
+    ordered = sorted(categories.values(), key=lambda c: (-c["total"], c["name"]))
+    return ordered, list(periods.values())
+
+
+class SpendingMonthlyView(APIView):
+    """Spending per month, broken down by category — same boundary as
+    SpendingView. `categories` lists every category present in the range,
+    largest total first; each month carries only the categories it has."""
+
+    @extend_schema(parameters=_DATE_PARAMS, responses=SpendingMonthlyReportSerializer)
+    def get(self, request):
+        date_from, date_to = _date_bounds(request)
+        categories, months = _spending_breakdown(
+            _spending_queryset(date_from, date_to), TruncMonth, "%Y-%m", "month"
+        )
+        data = {
+            "date_from": date_from,
+            "date_to": date_to,
+            "categories": categories,
+            "months": months,
+        }
+        return Response(SpendingMonthlyReportSerializer(data).data)
+
+
+class SpendingDailyView(APIView):
+    """Spending per day, broken down by category — the daily counterpart of
+    SpendingMonthlyView (same boundary and shape, keyed by `date`)."""
+
+    @extend_schema(parameters=_DATE_PARAMS, responses=SpendingDailyReportSerializer)
+    def get(self, request):
+        date_from, date_to = _date_bounds(request)
+        categories, days = _spending_breakdown(
+            _spending_queryset(date_from, date_to), TruncDay, "%Y-%m-%d", "date"
+        )
+        data = {
+            "date_from": date_from,
+            "date_to": date_to,
+            "categories": categories,
+            "days": days,
+        }
+        return Response(SpendingDailyReportSerializer(data).data)
+
+
 class CashflowView(APIView):
     """Monthly income, expense, and net across all accounts, so net is the
     month's change in net worth. Every account-to-account transfer is excluded —
     including contributions into an off-budget fund — while money entering or
     leaving any account (off-budget ones too) counts. Budget semantics
-    (off-budget boundary) live in the spending and budget-progress reports."""
+    (off-budget boundary) live in the budget-progress report."""
 
     @extend_schema(parameters=_DATE_PARAMS, responses=CashflowReportSerializer)
     def get(self, request):

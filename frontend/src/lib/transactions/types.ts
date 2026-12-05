@@ -71,3 +71,39 @@ export interface SpendingReport {
 	total: string;
 	categories: SpendingCategory[];
 }
+
+export interface SpendingMonthlyCategory {
+	id: number;
+	name: string;
+	total: string;
+}
+
+export interface SpendingMonth {
+	/** "YYYY-MM" */
+	month: string;
+	total: string;
+	categories: { id: number; total: string }[];
+}
+
+export interface SpendingMonthlyReport {
+	date_from: string | null;
+	date_to: string | null;
+	/** Every category in the range, largest total first. */
+	categories: SpendingMonthlyCategory[];
+	months: SpendingMonth[];
+}
+
+export interface SpendingDay {
+	/** "YYYY-MM-DD" */
+	date: string;
+	total: string;
+	categories: { id: number; total: string }[];
+}
+
+export interface SpendingDailyReport {
+	date_from: string | null;
+	date_to: string | null;
+	/** Every category in the range, largest total first. */
+	categories: SpendingMonthlyCategory[];
+	days: SpendingDay[];
+}

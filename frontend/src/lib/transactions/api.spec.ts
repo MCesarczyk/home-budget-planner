@@ -5,6 +5,8 @@ import {
 	fetchAccounts,
 	fetchCategories,
 	fetchSpending,
+	fetchSpendingDaily,
+	fetchSpendingMonthly,
 	fetchSubcategories,
 	fetchTransactions
 } from './api';
@@ -123,6 +125,32 @@ describe('fetchSpending', () => {
 		apiJson.mockResolvedValueOnce(report);
 		await fetchSpending();
 		expect(apiJson.mock.calls[0][0]).toBe('/reports/spending/');
+	});
+});
+
+describe('fetchSpendingDaily', () => {
+	it('hits the daily spending endpoint with the date range', async () => {
+		apiJson.mockResolvedValueOnce({ date_from: null, date_to: null, categories: [], days: [] });
+		await fetchSpendingDaily({ dateFrom: '2026-11-01', dateTo: '2026-11-30' });
+		expect(apiJson.mock.calls[0][0]).toBe(
+			'/reports/spending/daily/?date_from=2026-11-01&date_to=2026-11-30'
+		);
+	});
+});
+
+describe('fetchSpendingMonthly', () => {
+	it('hits the monthly spending endpoint with the date range', async () => {
+		apiJson.mockResolvedValueOnce({ date_from: null, date_to: null, categories: [], months: [] });
+		await fetchSpendingMonthly({ dateFrom: '2026-01-01', dateTo: '2026-12-31' });
+		expect(apiJson.mock.calls[0][0]).toBe(
+			'/reports/spending/monthly/?date_from=2026-01-01&date_to=2026-12-31'
+		);
+	});
+
+	it('omits the query string when no range is given', async () => {
+		apiJson.mockResolvedValueOnce({ date_from: null, date_to: null, categories: [], months: [] });
+		await fetchSpendingMonthly();
+		expect(apiJson.mock.calls[0][0]).toBe('/reports/spending/monthly/');
 	});
 });
 

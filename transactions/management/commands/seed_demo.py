@@ -52,28 +52,28 @@ INTEREST_SUBCATEGORIES = ["Mortgage Interest", "Loan Interest", "Credit Card Int
 # Principal paydowns are TRANSFERS (cash account -> liability, net-worth neutral).
 # (tx_date, source_name, destination_name, amount)
 PAYDOWNS = [
-    ("2023-08-01", "Main Checking", "Home Mortgage", "800.00"),
-    ("2023-10-01", "Main Checking", "Home Mortgage", "800.00"),
-    ("2023-12-01", "Main Checking", "Home Mortgage", "800.00"),
-    ("2023-11-05", "Main Checking", "Credit Card", "500.00"),
+    ("2026-08-01", "Main Checking", "Home Mortgage", "800.00"),
+    ("2026-10-01", "Main Checking", "Home Mortgage", "800.00"),
+    ("2026-12-01", "Main Checking", "Home Mortgage", "800.00"),
+    ("2026-11-05", "Main Checking", "Credit Card", "500.00"),
 ]
 # Interest is an EXPENSE from the cash account under the Interest category.
 # (tx_date, source_name, subcategory_name, amount)
 INTEREST = [
-    ("2023-08-01", "Main Checking", "Mortgage Interest", "950.00"),
-    ("2023-10-01", "Main Checking", "Mortgage Interest", "945.00"),
-    ("2023-12-01", "Main Checking", "Mortgage Interest", "940.00"),
-    ("2023-09-15", "Main Checking", "Credit Card Interest", "42.00"),
+    ("2026-08-01", "Main Checking", "Mortgage Interest", "950.00"),
+    ("2026-10-01", "Main Checking", "Mortgage Interest", "945.00"),
+    ("2026-12-01", "Main Checking", "Mortgage Interest", "940.00"),
+    ("2026-09-15", "Main Checking", "Credit Card Interest", "42.00"),
 ]
 
 
 # --- v4 sample budget plans -----------------------------------------------------
 # Monthly budgets for the last two months of the sample transaction range
-# (2023-07..2023-12), so a plan sits alongside real actuals. Each line is a
+# (2026-07..2026-12), so a plan sits alongside real actuals. Each line is a
 # positive amount against a subcategory (referenced by name); income vs expense is
 # read from the subcategory's category kind. month -> [(subcategory_name, amount)].
 BUDGET_PLANS = {
-    "2023-11-01": [
+    "2026-11-01": [
         ("Primary Job", "5200.00"),
         ("Freelance Gig", "800.00"),
         ("Rent", "1500.00"),
@@ -86,7 +86,7 @@ BUDGET_PLANS = {
         ("Gym Membership", "40.00"),
         ("Apparel", "150.00"),
     ],
-    "2023-12-01": [
+    "2026-12-01": [
         ("Primary Job", "5200.00"),
         ("Bonus", "3000.00"),
         ("Rent", "1500.00"),
