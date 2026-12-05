@@ -72,39 +72,120 @@ describe('SpendingSummary', () => {
 			.toHaveAttribute('href', '/transactions?subcategory=10');
 	});
 
-	it('does not link the synthetic transfers-to-own-accounts group', async () => {
+	it('has no checkboxes without ontoggle', async () => {
+		render(SpendingSummary, { report, loading: false, error: '', label: 'This month' });
+		await expect.element(page.getByText('Food')).toBeInTheDocument();
+		expect(page.getByRole('checkbox').elements()).toHaveLength(0);
+	});
+
+	it('leaves excluded subcategories out of the totals', async () => {
+		render(SpendingSummary, {
+			report,
+			loading: false,
+			error: '',
+			label: 'This month',
+			excluded: new Set([20]),
+			ontoggle: () => {}
+		});
+
+		await expect.element(page.getByText('Total of selected')).toBeInTheDocument();
+		await expect.element(page.getByText('200.00').first()).toBeInTheDocument();
+		await expect.element(page.getByText('300.00')).not.toBeInTheDocument();
+		await expect
+			.element(page.getByRole('checkbox', { name: 'Include Transport' }))
+			.not.toBeChecked();
+		await expect.element(page.getByRole('checkbox', { name: 'Include Food' })).toBeChecked();
+	});
+
+	it('shows a partly ticked category as indeterminate with the included total', async () => {
 		render(SpendingSummary, {
 			report: {
 				...report,
+				total: '250.00',
 				categories: [
-					...report.categories,
 					{
-						id: 0,
-						name: 'Transfers to own accounts',
-						kind: 'transfer',
+						id: 1,
+						name: 'Food',
+						kind: 'expense',
 						total: '250.00',
-						subcategories: [{ id: -3, name: 'Everyday Savings', total: '250.00' }]
+						subcategories: [
+							{ id: 10, name: 'Groceries', total: '200.00' },
+							{ id: 11, name: 'Restaurants', total: '50.00' }
+						]
 					}
 				]
 			},
 			loading: false,
 			error: '',
 			label: 'This month',
-			transactionsQuery: (f: { category?: number; subcategory?: number }) =>
-				`category=${f.category ?? ''}`
+			excluded: new Set([11]),
+			ontoggle: () => {}
 		});
 
+		const food = page.getByRole('checkbox', { name: 'Include Food' });
+		await expect.element(food).toBePartiallyChecked();
+		expect(page.getByText('200.00').elements()).toHaveLength(2); // total + Food
+		await page.getByRole('button', { name: /Food/ }).click();
 		await expect
-			.element(page.getByRole('link', { name: 'Show Food transactions' }))
-			.toBeInTheDocument();
-		await expect
-			.element(page.getByRole('link', { name: 'Show Transfers to own accounts transactions' }))
-			.not.toBeInTheDocument();
-		await page.getByRole('button', { name: /Transfers to own accounts/ }).click();
-		await expect.element(page.getByText('Everyday Savings')).toBeInTheDocument();
-		await expect
-			.element(page.getByRole('link', { name: /Everyday Savings/ }))
-			.not.toBeInTheDocument();
+			.element(page.getByRole('checkbox', { name: 'Include Restaurants' }))
+			.not.toBeChecked();
+	});
+
+	it('unticks everything from the Include all checkbox when all is ticked', async () => {
+		const ontoggle = vi.fn();
+		render(SpendingSummary, {
+			report,
+			loading: false,
+			error: '',
+			label: 'This month',
+			ontoggle
+		});
+
+		const all = page.getByRole('checkbox', { name: 'Include all' });
+		await expect.element(all).toBeChecked();
+		await all.click();
+		expect(ontoggle).toHaveBeenLastCalledWith([10, 20], false);
+	});
+
+	it('shows Include all unticked when everything is excluded', async () => {
+		render(SpendingSummary, {
+			report,
+			loading: false,
+			error: '',
+			label: 'This month',
+			excluded: new Set([10, 20]),
+			ontoggle: () => {}
+		});
+
+		const all = page.getByRole('checkbox', { name: 'Include all' });
+		await expect.element(all).not.toBeChecked();
+		await expect.element(all).not.toBePartiallyChecked();
+	});
+
+	it('reports which subcategories a checkbox includes or excludes', async () => {
+		const ontoggle = vi.fn();
+		render(SpendingSummary, {
+			report,
+			loading: false,
+			error: '',
+			label: 'This month',
+			excluded: new Set([20]),
+			ontoggle
+		});
+
+		await page.getByRole('checkbox', { name: 'Include Food' }).click();
+		expect(ontoggle).toHaveBeenLastCalledWith([10], false);
+		await page.getByRole('checkbox', { name: 'Include Transport' }).click();
+		expect(ontoggle).toHaveBeenLastCalledWith([20], true);
+
+		await page.getByRole('button', { name: /Food/ }).click();
+		await page.getByRole('checkbox', { name: 'Include Groceries' }).click();
+		expect(ontoggle).toHaveBeenLastCalledWith([10], false);
+
+		const all = page.getByRole('checkbox', { name: 'Include all' });
+		await expect.element(all).toBePartiallyChecked();
+		await all.click();
+		expect(ontoggle).toHaveBeenLastCalledWith([10, 20], true);
 	});
 
 	it('unfolds the categories in a focus request, again when seq changes', async () => {

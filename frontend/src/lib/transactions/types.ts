@@ -58,11 +58,9 @@ export interface SpendingSubcategory {
 }
 
 export interface SpendingCategory {
-	/** 0 for the synthetic "Transfers to own accounts" group. */
 	id: number;
 	name: string;
-	/** Category kind, or "transfer" for the synthetic "Transfers to own accounts"
-	 * group (uncategorised transfers out of checking, one line per account). */
+	/** Category kind. */
 	kind: string;
 	total: string;
 	subcategories: SpendingSubcategory[];
@@ -81,11 +79,18 @@ export interface SpendingMonthlyCategory {
 	total: string;
 }
 
+/** One category's spending within a period, split by subcategory. */
+export interface SpendingPeriodCategory {
+	id: number;
+	total: string;
+	subcategories: { id: number; total: string }[];
+}
+
 export interface SpendingMonth {
 	/** "YYYY-MM" */
 	month: string;
 	total: string;
-	categories: { id: number; total: string }[];
+	categories: SpendingPeriodCategory[];
 }
 
 export interface SpendingMonthlyReport {
@@ -100,7 +105,7 @@ export interface SpendingDay {
 	/** "YYYY-MM-DD" */
 	date: string;
 	total: string;
-	categories: { id: number; total: string }[];
+	categories: SpendingPeriodCategory[];
 }
 
 export interface SpendingDailyReport {

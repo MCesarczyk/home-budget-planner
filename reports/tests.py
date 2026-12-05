@@ -11,10 +11,10 @@ from wallets.models import Account, Purpose
 
 class OffBudgetReportTests(APITestCase):
     """Spending is actual spending: purchases from any account (off-budget funds
-    included) plus transfers out of checking to own accounts — except into an
-    off-budget fund, which only sets money aside. Uncategorised counted
-    transfers show under "Transfers to own accounts". Cashflow instead tracks
-    net worth: transfers are ignored, external flows on any account count."""
+    included) plus categorised transfers out of checking to own accounts —
+    except into an off-budget fund, which only sets money aside. Uncategorised
+    transfers never count. Cashflow instead tracks net worth: transfers are
+    ignored, external flows on any account count."""
 
     @classmethod
     def setUpTestData(cls):
@@ -92,7 +92,7 @@ class OffBudgetReportTests(APITestCase):
             [(self.emergency.id, Decimal("340.00"))],
         )
 
-    def test_spending_groups_own_transfers(self):
+    def test_spending_counts_only_categorised_transfers(self):
         savings = Account.objects.create(name="Savings acct", type="savings")
         mortgage = Account.objects.create(name="Mortgage", type="liability")
         other_fund = Account.objects.create(
@@ -100,21 +100,22 @@ class OffBudgetReportTests(APITestCase):
             type="savings",
             purpose=Purpose.objects.create(name="Rainy day", is_off_budget=True),
         )
-        # Counted: out of checking to own accounts (uncategorised).
-        Transaction.objects.create(
-            source_account=self.checking,
-            destination_account=savings,
-            tx_date="2026-07-10",
-            amount="400.00",
+        overpayment = Subcategory.objects.create(
+            category=Category.objects.create(name="Debt", kind=Category.Kind.EXPENSE),
+            name="Mortgage overpayment",
         )
+        # Counted: categorised transfer out of checking to an own account.
         Transaction.objects.create(
             source_account=self.checking,
             destination_account=mortgage,
+            subcategory=overpayment,
             tx_date="2026-07-11",
             amount="500.00",
         )
-        # Not counted: transfers that don't start in checking.
+        # Not counted: uncategorised transfers, and ones not starting in checking.
         for source, destination, amount in [
+            (self.checking, savings, "400.00"),
+            (self.checking, mortgage, "450.00"),
             (savings, self.checking, "200.00"),
             (self.deposit, self.checking, "300.00"),
             (self.deposit, other_fund, "250.00"),
@@ -127,31 +128,15 @@ class OffBudgetReportTests(APITestCase):
             )
 
         resp = self.client.get(reverse("report-spending"))
-        group = resp.data["categories"][-1]
+        totals = {c["name"]: Decimal(str(c["total"])) for c in resp.data["categories"]}
         self.assertEqual(
-            (group["id"], group["name"], group["kind"]),
-            (0, "Transfers to own accounts", "transfer"),
+            totals, {"Debt": Decimal("500.00"), "Housing": Decimal("2300.00")}
         )
-        self.assertEqual(
-            sorted(
-                (s["id"], s["name"], Decimal(str(s["total"])))
-                for s in group["subcategories"]
-            ),
-            sorted(
-                [
-                    (-savings.id, "Savings acct", Decimal("400.00")),
-                    (-mortgage.id, "Mortgage", Decimal("500.00")),
-                ]
-            ),
-        )
-        self.assertEqual(Decimal(str(resp.data["total"])), Decimal("3200.00"))
+        self.assertEqual(Decimal(str(resp.data["total"])), Decimal("2800.00"))
 
         monthly = self.client.get(reverse("report-spending-monthly")).data
-        july = monthly["months"][0]
-        self.assertEqual(Decimal(str(july["total"])), Decimal("3200.00"))
-        self.assertIn(
-            (0, Decimal("900.00")),
-            [(c["id"], Decimal(str(c["total"]))) for c in july["categories"]],
+        self.assertEqual(
+            Decimal(str(monthly["months"][0]["total"])), Decimal("2800.00")
         )
 
     def test_spending_monthly_breaks_down_by_month_and_category(self):
@@ -196,6 +181,31 @@ class OffBudgetReportTests(APITestCase):
         # 5th was only set aside.
         self.assertEqual(
             days, {"2026-07-02": Decimal("1500.00"), "2026-07-20": Decimal("800.00")}
+        )
+
+    def test_spending_breakdown_splits_categories_by_subcategory(self):
+        utilities = Subcategory.objects.create(
+            category=self.rent.category, name="Utilities"
+        )
+        Transaction.objects.create(
+            source_account=self.checking,
+            subcategory=utilities,
+            tx_date="2026-07-25",
+            amount="120.00",
+        )
+        resp = self.client.get(reverse("report-spending-monthly"))
+        [housing] = resp.data["months"][0]["categories"]
+        self.assertEqual(Decimal(str(housing["total"])), Decimal("2420.00"))
+        self.assertEqual(
+            sorted(
+                (s["id"], Decimal(str(s["total"]))) for s in housing["subcategories"]
+            ),
+            sorted(
+                [
+                    (self.rent.id, Decimal("2300.00")),
+                    (utilities.id, Decimal("120.00")),
+                ]
+            ),
         )
 
     def test_cashflow_tracks_net_worth_not_budget(self):

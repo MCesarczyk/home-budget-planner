@@ -2,7 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { SvelteURLSearchParams } from 'svelte/reactivity';
+	import { SvelteSet, SvelteURLSearchParams } from 'svelte/reactivity';
 	import { auth } from '$lib/auth/auth.store.svelte';
 	import { ApiError } from '$lib/api/client';
 	import {
@@ -49,6 +49,26 @@
 		focus = { ids, seq: (focus?.seq ?? 0) + 1 };
 	}
 
+	// Subcategories the user unticked in the list. Kept by id across periods and
+	// visits (local storage), so a filter like "without Rent" sticks.
+	const EXCLUDED_KEY = 'spending.excluded';
+	function readExcluded(): number[] {
+		try {
+			const v = JSON.parse(localStorage.getItem(EXCLUDED_KEY) ?? '[]');
+			return Array.isArray(v) ? v.filter((id) => Number.isInteger(id)) : [];
+		} catch {
+			return [];
+		}
+	}
+	const excluded = new SvelteSet<number>(typeof window === 'undefined' ? [] : readExcluded());
+	function toggleSubcategories(ids: number[], include: boolean) {
+		for (const id of ids) {
+			if (include) excluded.delete(id);
+			else excluded.add(id);
+		}
+		localStorage.setItem(EXCLUDED_KEY, JSON.stringify([...excluded]));
+	}
+
 	let spendingReqId = 0;
 	let trendReqId = 0;
 
@@ -58,7 +78,6 @@
 		period.mode === 'month' && period.month === currentMonth() ? today() : null
 	);
 
-	let transactionsHref = $derived(resolve(`/transactions?${periodQuery(period)}`));
 	function categoryQuery(filter: { category?: number; subcategory?: number }): string {
 		return periodQuery(period, filter);
 	}
@@ -140,12 +159,6 @@
 				onmonth={(month) => navigate({ month })}
 				onyear={(year) => navigate({ year })}
 			/>
-			<a
-				href={transactionsHref}
-				class="w-full rounded-md px-3 py-1.5 text-center text-sm font-medium whitespace-nowrap text-slate-600 ring-1 ring-slate-300 hover:bg-slate-100 sm:w-auto dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800"
-			>
-				View transactions →
-			</a>
 		</div>
 
 		<div class="grid gap-4 lg:grid-cols-3">
@@ -156,6 +169,7 @@
 					error={trendError}
 					{label}
 					highlight={trendHighlight}
+					{excluded}
 					oncategoryclick={focusCategories}
 				/>
 			</div>
@@ -167,6 +181,8 @@
 					{label}
 					transactionsQuery={categoryQuery}
 					{focus}
+					{excluded}
+					ontoggle={toggleSubcategories}
 				/>
 			</div>
 		</div>

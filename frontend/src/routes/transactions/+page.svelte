@@ -13,13 +13,14 @@
 		type DateRange,
 		type TransactionFilters
 	} from '$lib/transactions/api';
-	import {
-		parsePeriod,
-		periodQuery,
-		periodRange,
-		type PeriodMode
-	} from '$lib/transactions/helpers';
-	import type { Category, Subcategory, Transaction } from '$lib/transactions/types';
+	import { parsePeriod, periodRange, type PeriodMode } from '$lib/transactions/helpers';
+	import type {
+		Category,
+		CategoryKind,
+		Subcategory,
+		Transaction,
+		TransactionType
+	} from '$lib/transactions/types';
 	import PeriodSwitcher from '$lib/transactions/PeriodSwitcher.svelte';
 	import TransactionModal from '$lib/transactions/TransactionModal.svelte';
 	import { createMediaQuery, SM_QUERY } from '$lib/responsive.svelte';
@@ -28,6 +29,12 @@
 
 	let params = $derived(page.url.searchParams);
 	let period = $derived(parsePeriod(params));
+	const TYPES: { value: TransactionType; label: string }[] = [
+		{ value: 'expense', label: 'Expenses' },
+		{ value: 'income', label: 'Income' },
+		{ value: 'transfer', label: 'Transfers' }
+	];
+	let txType = $derived(TYPES.find((t) => t.value === params.get('type'))?.value);
 	let categoryId = $derived(params.get('category') ?? '');
 	let subcategoryId = $derived(params.get('subcategory') ?? '');
 	let pageNum = $derived(Math.max(1, Number(params.get('page')) || 1));
@@ -45,9 +52,23 @@
 
 	let reqId = 0;
 	let totalPages = $derived(Math.max(1, Math.ceil(count / PAGE_SIZE)));
-	let subcategoryOptions = $derived(
-		categoryId ? subcategories.filter((s) => s.category === Number(categoryId)) : subcategories
-	);
+	// Income uses income categories; expenses and (categorised) transfers use
+	// expense ones — so a chosen type narrows both dropdowns.
+	function kindFor(type: TransactionType | undefined): CategoryKind | undefined {
+		if (!type) return undefined;
+		return type === 'income' ? 'income' : 'expense';
+	}
+	function categoriesFor(type: TransactionType | undefined): Category[] {
+		const kind = kindFor(type);
+		return kind ? categories.filter((c) => c.kind === kind) : categories;
+	}
+	function subcategoriesFor(type: TransactionType | undefined, category: string): Subcategory[] {
+		if (category) return subcategories.filter((s) => s.category === Number(category));
+		const allowed = new Set(categoriesFor(type).map((c) => c.id));
+		return subcategories.filter((s) => allowed.has(s.category));
+	}
+	let categoryOptions = $derived(categoriesFor(txType));
+	let subcategoryOptions = $derived(subcategoriesFor(txType, categoryId));
 
 	$effect(() => {
 		if (!auth.loading && !auth.isAuthenticated) goto(resolve('/login'));
@@ -58,10 +79,10 @@
 	});
 
 	let dateRange = $derived<DateRange>(periodRange(period));
-	let spendingHref = $derived(resolve(`/spending?${periodQuery(period)}`));
 
 	let filters = $derived<TransactionFilters>({
 		...dateRange,
+		...(txType ? { type: txType } : {}),
 		...(subcategoryId
 			? { subcategory: Number(subcategoryId) }
 			: categoryId
@@ -124,11 +145,31 @@
 	function setYear(next: string) {
 		navigate({ year: next });
 	}
+	function onTypeChange(e: Event) {
+		const value = (e.currentTarget as HTMLSelectElement).value;
+		const type = TYPES.find((t) => t.value === value)?.value;
+		// Drop a category / subcategory the new type can't have.
+		const keepCategory =
+			!categoryId || categoriesFor(type).some((c) => String(c.id) === categoryId);
+		const keepSubcategory =
+			keepCategory &&
+			(!subcategoryId ||
+				subcategoriesFor(type, categoryId).some((s) => String(s.id) === subcategoryId));
+		navigate({
+			type: type ?? null,
+			...(keepCategory ? {} : { category: null }),
+			...(keepSubcategory ? {} : { subcategory: null })
+		});
+	}
 	function onCategoryChange(e: Event) {
 		navigate({ category: (e.currentTarget as HTMLSelectElement).value || null, subcategory: null });
 	}
 	function onSubcategoryChange(e: Event) {
 		navigate({ subcategory: (e.currentTarget as HTMLSelectElement).value || null });
+	}
+	let hasFilters = $derived(!!(txType || categoryId || subcategoryId));
+	function resetFilters() {
+		navigate({ type: null, category: null, subcategory: null });
 	}
 	function reload() {
 		load(filters, pageNum);
@@ -202,13 +243,25 @@
 			<div class="flex w-full flex-col items-center gap-3 sm:flex-row">
 				<div class="flex w-full gap-3">
 					<select
+						aria-label="Type"
+						value={txType ?? ''}
+						onchange={onTypeChange}
+						class="w-full rounded-md border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+					>
+						<option value="">All types</option>
+						{#each TYPES as t (t.value)}
+							<option value={t.value}>{t.label}</option>
+						{/each}
+					</select>
+
+					<select
 						aria-label="Category"
 						value={categoryId}
 						onchange={onCategoryChange}
 						class="w-full rounded-md border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
 					>
 						<option value="">All categories</option>
-						{#each categories as category (category.id)}
+						{#each categoryOptions as category (category.id)}
 							<option value={String(category.id)}>{category.name}</option>
 						{/each}
 					</select>
@@ -224,14 +277,18 @@
 							<option value={String(subcategory.id)}>{subcategory.name}</option>
 						{/each}
 					</select>
+
+					<button
+						type="button"
+						onclick={resetFilters}
+						disabled={!hasFilters}
+						title="Clear type and category filters"
+						class="shrink-0 rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 ring-1 ring-slate-300 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800"
+					>
+						Reset
+					</button>
 				</div>
 
-				<a
-					href={spendingHref}
-					class="w-full rounded-md px-3 py-1.5 text-center text-sm font-medium whitespace-nowrap text-slate-600 ring-1 ring-slate-300 hover:bg-slate-100 sm:w-auto dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800"
-				>
-					Spending →
-				</a>
 				<button
 					type="button"
 					onclick={openNew}

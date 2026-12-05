@@ -16,16 +16,16 @@ const report: SpendingMonthlyReport = {
 			month: '2026-01',
 			total: '2000.00',
 			categories: [
-				{ id: 1, total: '1500.00' },
-				{ id: 2, total: '500.00' }
+				{ id: 1, total: '1500.00', subcategories: [{ id: 11, total: '1500.00' }] },
+				{ id: 2, total: '500.00', subcategories: [{ id: 21, total: '500.00' }] }
 			]
 		},
 		{
 			month: '2026-02',
 			total: '1900.00',
 			categories: [
-				{ id: 1, total: '1500.00' },
-				{ id: 2, total: '400.00' }
+				{ id: 1, total: '1500.00', subcategories: [{ id: 11, total: '1500.00' }] },
+				{ id: 2, total: '400.00', subcategories: [{ id: 21, total: '400.00' }] }
 			]
 		}
 	]
@@ -45,7 +45,11 @@ function manyCategories(n: number): SpendingMonthlyReport {
 			{
 				month: '2026-03',
 				total: String(categories.reduce((s, c) => s + Number(c.total), 0)),
-				categories: categories.map((c) => ({ id: c.id, total: c.total }))
+				categories: categories.map((c) => ({
+					id: c.id,
+					total: c.total,
+					subcategories: [{ id: c.id * 10 + 1, total: c.total }]
+				}))
 			}
 		]
 	};
@@ -118,7 +122,13 @@ describe('SpendingTrendChart', () => {
 				date_from: '2026-01-01',
 				date_to: '2026-04-30',
 				categories: [{ id: 1, name: 'Housing', total: '1500.00' }],
-				months: [{ month: '2026-02', total: '1500.00', categories: [{ id: 1, total: '1500.00' }] }]
+				months: [
+					{
+						month: '2026-02',
+						total: '1500.00',
+						categories: [{ id: 1, total: '1500.00', subcategories: [{ id: 11, total: '1500.00' }] }]
+					}
+				]
 			},
 			loading: false,
 			error: '',
@@ -147,8 +157,16 @@ describe('SpendingTrendChart', () => {
 				date_to: '2026-11-30',
 				categories: [{ id: 1, name: 'Food', total: '60.00' }],
 				days: [
-					{ date: '2026-11-03', total: '40.00', categories: [{ id: 1, total: '40.00' }] },
-					{ date: '2026-11-17', total: '20.00', categories: [{ id: 1, total: '20.00' }] }
+					{
+						date: '2026-11-03',
+						total: '40.00',
+						categories: [{ id: 1, total: '40.00', subcategories: [{ id: 11, total: '40.00' }] }]
+					},
+					{
+						date: '2026-11-17',
+						total: '20.00',
+						categories: [{ id: 1, total: '20.00', subcategories: [{ id: 11, total: '20.00' }] }]
+					}
 				]
 			},
 			loading: false,
@@ -254,5 +272,54 @@ describe('SpendingTrendChart', () => {
 			label: 'This year'
 		});
 		await expect.element(page.getByText('Failed to load spending trend.')).toBeInTheDocument();
+	});
+
+	it('leaves excluded subcategories out of the bars, legend and table', async () => {
+		render(SpendingTrendChart, {
+			report,
+			loading: false,
+			error: '',
+			label: 'This year',
+			excluded: new Set([21])
+		});
+
+		const legend = page.getByRole('list', { name: 'Categories' });
+		await expect.element(legend.getByText('Housing')).toBeInTheDocument();
+		await expect.element(legend.getByText('Food')).not.toBeInTheDocument();
+
+		await page.getByRole('button', { name: 'Show as table' }).click();
+		const table = page.getByRole('table');
+		await expect.element(table.getByText('Food')).not.toBeInTheDocument();
+		// Each month's total is Housing alone now.
+		expect(table.getByText(/^1,?500\.00$/).elements().length).toBeGreaterThanOrEqual(4);
+	});
+
+	it("keeps a category's colour when another is excluded", async () => {
+		const { container } = render(SpendingTrendChart, {
+			report,
+			loading: false,
+			error: '',
+			label: 'This year',
+			excluded: new Set([11])
+		});
+		await expect
+			.element(page.getByRole('list', { name: 'Categories' }).getByText('Food'))
+			.toBeInTheDocument();
+		const fills = [...container.querySelectorAll('svg rect, svg path')]
+			.map((el) => (el as SVGElement).style.fill)
+			.filter(Boolean);
+		expect(fills.length).toBeGreaterThan(0);
+		expect(new Set(fills)).toEqual(new Set(['var(--s2)']));
+	});
+
+	it('says nothing is selected when every category is excluded', async () => {
+		render(SpendingTrendChart, {
+			report,
+			loading: false,
+			error: '',
+			label: 'This year',
+			excluded: new Set([11, 21])
+		});
+		await expect.element(page.getByText(/Nothing selected/)).toBeInTheDocument();
 	});
 });

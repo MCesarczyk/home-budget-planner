@@ -204,6 +204,113 @@ describe('transactions page', () => {
 		);
 	});
 
+	it('filters by the selected type alongside the category, and writes it into the URL', async () => {
+		fetchTransactions.mockResolvedValue(envelope([]));
+		setUrl('/transactions?category=1');
+		render(Page);
+
+		await expect.element(page.getByText('No transactions this month.')).toBeInTheDocument();
+		await page.getByRole('combobox', { name: 'Type' }).selectOptions('expense');
+
+		await vi.waitFor(() =>
+			expect(fetchTransactions).toHaveBeenLastCalledWith(
+				{ ...monthRange(currentMonth()), type: 'expense', category: 1 },
+				1
+			)
+		);
+		const { page: navPage } = await import('./nav.mock.svelte');
+		expect(navPage.url.searchParams.get('type')).toBe('expense');
+	});
+
+	it('narrows the category and subcategory options to the chosen type', async () => {
+		fetchTransactions.mockResolvedValue(envelope([]));
+		setUrl('/transactions?type=income');
+		render(Page);
+
+		const category = page.getByRole('combobox', { name: 'Category', exact: true });
+		const subcategory = page.getByRole('combobox', { name: 'Subcategory' });
+		await expect.element(category.getByRole('option', { name: 'Work' })).toBeInTheDocument();
+		await expect.element(category.getByRole('option', { name: 'Food' })).not.toBeInTheDocument();
+		await expect.element(subcategory.getByRole('option', { name: 'Salary' })).toBeInTheDocument();
+		await expect
+			.element(subcategory.getByRole('option', { name: 'Groceries' }))
+			.not.toBeInTheDocument();
+	});
+
+	it('offers expense categories for transfers', async () => {
+		fetchTransactions.mockResolvedValue(envelope([]));
+		setUrl('/transactions?type=transfer');
+		render(Page);
+
+		const category = page.getByRole('combobox', { name: 'Category', exact: true });
+		await expect.element(category.getByRole('option', { name: 'Food' })).toBeInTheDocument();
+		await expect.element(category.getByRole('option', { name: 'Work' })).not.toBeInTheDocument();
+	});
+
+	it('clears a category that does not fit the newly chosen type', async () => {
+		fetchTransactions.mockResolvedValue(envelope([]));
+		setUrl('/transactions?category=1&subcategory=10');
+		render(Page);
+
+		await expect.element(page.getByText('No transactions this month.')).toBeInTheDocument();
+		await page.getByRole('combobox', { name: 'Type' }).selectOptions('income');
+
+		const { page: navPage } = await import('./nav.mock.svelte');
+		await vi.waitFor(() => expect(navPage.url.searchParams.get('type')).toBe('income'));
+		expect(navPage.url.searchParams.has('category')).toBe(false);
+		expect(navPage.url.searchParams.has('subcategory')).toBe(false);
+	});
+
+	it('keeps a category that fits the newly chosen type', async () => {
+		fetchTransactions.mockResolvedValue(envelope([]));
+		setUrl('/transactions?category=1&subcategory=10');
+		render(Page);
+
+		await expect.element(page.getByText('No transactions this month.')).toBeInTheDocument();
+		await page.getByRole('combobox', { name: 'Type' }).selectOptions('transfer');
+
+		const { page: navPage } = await import('./nav.mock.svelte');
+		await vi.waitFor(() => expect(navPage.url.searchParams.get('type')).toBe('transfer'));
+		expect(navPage.url.searchParams.get('category')).toBe('1');
+		expect(navPage.url.searchParams.get('subcategory')).toBe('10');
+	});
+
+	it('resets the type and category filters but keeps the period', async () => {
+		fetchTransactions.mockResolvedValue(envelope([]));
+		setUrl('/transactions?mode=year&year=2024&type=expense&category=1&subcategory=10');
+		render(Page);
+
+		const reset = page.getByRole('button', { name: 'Reset' });
+		await expect.element(reset).toBeEnabled();
+		await reset.click();
+
+		await vi.waitFor(() =>
+			expect(fetchTransactions).toHaveBeenLastCalledWith(yearRange('2024'), 1)
+		);
+		const { page: navPage } = await import('./nav.mock.svelte');
+		expect(navPage.url.search).toBe('?mode=year&year=2024');
+		await expect.element(page.getByRole('combobox', { name: 'Type' })).toHaveValue('');
+		await expect.element(reset).toBeDisabled();
+	});
+
+	it('disables Reset when no filter is set', async () => {
+		fetchTransactions.mockResolvedValue(envelope([]));
+		render(Page);
+
+		await expect.element(page.getByRole('button', { name: 'Reset' })).toBeDisabled();
+	});
+
+	it('ignores an unknown type in the URL', async () => {
+		fetchTransactions.mockResolvedValue(envelope([]));
+		setUrl('/transactions?type=bogus');
+		render(Page);
+
+		await vi.waitFor(() =>
+			expect(fetchTransactions).toHaveBeenLastCalledWith(monthRange(currentMonth()), 1)
+		);
+		await expect.element(page.getByRole('combobox', { name: 'Type' })).toHaveValue('');
+	});
+
 	it('narrows the subcategory options to the chosen category', async () => {
 		fetchTransactions.mockResolvedValue(envelope([]));
 		render(Page);
@@ -228,16 +335,6 @@ describe('transactions page', () => {
 				1
 			)
 		);
-	});
-
-	it('links to the spending page for the same period', async () => {
-		fetchTransactions.mockResolvedValue(envelope([]));
-		setUrl('/transactions?mode=year&year=2024&category=1');
-		render(Page);
-
-		await expect
-			.element(page.getByRole('link', { name: 'Spending →' }))
-			.toHaveAttribute('href', '/spending?mode=year&year=2024');
 	});
 
 	it('reads its filters from the URL on load (deep link)', async () => {
