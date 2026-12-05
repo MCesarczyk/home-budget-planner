@@ -376,13 +376,11 @@ with subtotals. Liability balances are negative, so
 **`GET /api/v1/reports/spending/?date_from=&date_to=`** — expenses grouped by
 category, with a subcategory breakdown, over an optional inclusive date range.
 *Actual* spending: every purchase or bill (source-only transaction) from any
-account, off-budget funds included, plus transfers out of a **checking** account to
-own accounts (savings, investments, liabilities) — except into an off-budget fund,
-which only sets money aside. Transfers that don't start in checking are ignored.
-An *uncategorised* counted transfer is listed under a synthetic category
-`{ "id": 0, "name": "Transfers to own accounts", "kind": "transfer" }` whose
-subcategories are the destination accounts (`id` = −account id). The monthly and
-daily variants below use the same rules and report that group as category `0`.
+account, off-budget funds included, plus *categorised* transfers out of a
+**checking** account to own accounts (savings, investments, liabilities) — except
+into an off-budget fund, which only sets money aside. Uncategorised transfers and
+transfers that don't start in checking are ignored. The monthly and daily variants
+below use the same rules.
 ```json
 {
   "date_from": null, "date_to": null,

@@ -260,8 +260,9 @@ in the month's budget for something the user deliberately saved for.
 The predicates live in `transactions/aggregation.py` (`off_budget_account_ids()`,
 `flow_predicates()`) and drive the budget-progress aggregation. The spending
 report deliberately uses its own *actual-spending* rule (`reports/views.py`,
-`_spending_queryset`): purchases from any account including funds, plus transfers
-out of checking to own accounts except into an off-budget fund. With no off-budget
+`_spending_queryset`): purchases from any account including funds, plus
+categorised transfers out of checking to own accounts except into an off-budget
+fund; uncategorised transfers never count. With no off-budget
 purposes the predicates
 reduce to the plain leg-shape predicates above — behaviour is unchanged.
 
