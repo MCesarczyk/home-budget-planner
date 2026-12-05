@@ -275,6 +275,31 @@ describe('transactions page', () => {
 		expect(navPage.url.searchParams.get('subcategory')).toBe('10');
 	});
 
+	it('resets the type and category filters but keeps the period', async () => {
+		fetchTransactions.mockResolvedValue(envelope([]));
+		setUrl('/transactions?mode=year&year=2024&type=expense&category=1&subcategory=10');
+		render(Page);
+
+		const reset = page.getByRole('button', { name: 'Reset' });
+		await expect.element(reset).toBeEnabled();
+		await reset.click();
+
+		await vi.waitFor(() =>
+			expect(fetchTransactions).toHaveBeenLastCalledWith(yearRange('2024'), 1)
+		);
+		const { page: navPage } = await import('./nav.mock.svelte');
+		expect(navPage.url.search).toBe('?mode=year&year=2024');
+		await expect.element(page.getByRole('combobox', { name: 'Type' })).toHaveValue('');
+		await expect.element(reset).toBeDisabled();
+	});
+
+	it('disables Reset when no filter is set', async () => {
+		fetchTransactions.mockResolvedValue(envelope([]));
+		render(Page);
+
+		await expect.element(page.getByRole('button', { name: 'Reset' })).toBeDisabled();
+	});
+
 	it('ignores an unknown type in the URL', async () => {
 		fetchTransactions.mockResolvedValue(envelope([]));
 		setUrl('/transactions?type=bogus');

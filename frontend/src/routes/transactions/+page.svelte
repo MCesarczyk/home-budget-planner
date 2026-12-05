@@ -167,6 +167,10 @@
 	function onSubcategoryChange(e: Event) {
 		navigate({ subcategory: (e.currentTarget as HTMLSelectElement).value || null });
 	}
+	let hasFilters = $derived(!!(txType || categoryId || subcategoryId));
+	function resetFilters() {
+		navigate({ type: null, category: null, subcategory: null });
+	}
 	function reload() {
 		load(filters, pageNum);
 	}
@@ -273,6 +277,16 @@
 							<option value={String(subcategory.id)}>{subcategory.name}</option>
 						{/each}
 					</select>
+
+					<button
+						type="button"
+						onclick={resetFilters}
+						disabled={!hasFilters}
+						title="Clear type and category filters"
+						class="shrink-0 rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 ring-1 ring-slate-300 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800"
+					>
+						Reset
+					</button>
 				</div>
 
 				<button
