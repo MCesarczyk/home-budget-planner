@@ -393,7 +393,7 @@ cashflow `expense` total for the same range.
 
 **`GET /api/v1/reports/spending/monthly/?date_from=&date_to=`** — the same
 spending boundary as above, broken down per month and category (drives the
-"Spending by month" chart). `categories` lists every category in the range,
+"Spending by month" chart in the year and all-time views). `categories` lists every category in the range,
 largest total first; each month carries only the categories it has.
 ```json
 {
@@ -405,6 +405,11 @@ largest total first; each month carries only the categories it has.
   ]
 }
 ```
+
+**`GET /api/v1/reports/spending/daily/?date_from=&date_to=`** — the daily
+counterpart (drives "Spending by day" in the month view): identical, but keyed
+per day — `days: [ { "date": "2026-11-03", "total": "…", "categories": [ { "id", "total" } ] } ]`.
+Only days with spending are listed.
 
 **`GET /api/v1/reports/cashflow/?date_from=&date_to=`** — monthly income / expense /
 net over an optional inclusive date range, plus grand totals. Measured at the
