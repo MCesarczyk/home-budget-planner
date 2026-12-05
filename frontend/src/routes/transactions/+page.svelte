@@ -16,6 +16,7 @@
 	import { parsePeriod, periodRange, type PeriodMode } from '$lib/transactions/helpers';
 	import type {
 		Category,
+		CategoryKind,
 		Subcategory,
 		Transaction,
 		TransactionType
@@ -51,9 +52,23 @@
 
 	let reqId = 0;
 	let totalPages = $derived(Math.max(1, Math.ceil(count / PAGE_SIZE)));
-	let subcategoryOptions = $derived(
-		categoryId ? subcategories.filter((s) => s.category === Number(categoryId)) : subcategories
-	);
+	// Income uses income categories; expenses and (categorised) transfers use
+	// expense ones — so a chosen type narrows both dropdowns.
+	function kindFor(type: TransactionType | undefined): CategoryKind | undefined {
+		if (!type) return undefined;
+		return type === 'income' ? 'income' : 'expense';
+	}
+	function categoriesFor(type: TransactionType | undefined): Category[] {
+		const kind = kindFor(type);
+		return kind ? categories.filter((c) => c.kind === kind) : categories;
+	}
+	function subcategoriesFor(type: TransactionType | undefined, category: string): Subcategory[] {
+		if (category) return subcategories.filter((s) => s.category === Number(category));
+		const allowed = new Set(categoriesFor(type).map((c) => c.id));
+		return subcategories.filter((s) => allowed.has(s.category));
+	}
+	let categoryOptions = $derived(categoriesFor(txType));
+	let subcategoryOptions = $derived(subcategoriesFor(txType, categoryId));
 
 	$effect(() => {
 		if (!auth.loading && !auth.isAuthenticated) goto(resolve('/login'));
@@ -131,7 +146,20 @@
 		navigate({ year: next });
 	}
 	function onTypeChange(e: Event) {
-		navigate({ type: (e.currentTarget as HTMLSelectElement).value || null });
+		const value = (e.currentTarget as HTMLSelectElement).value;
+		const type = TYPES.find((t) => t.value === value)?.value;
+		// Drop a category / subcategory the new type can't have.
+		const keepCategory =
+			!categoryId || categoriesFor(type).some((c) => String(c.id) === categoryId);
+		const keepSubcategory =
+			keepCategory &&
+			(!subcategoryId ||
+				subcategoriesFor(type, categoryId).some((s) => String(s.id) === subcategoryId));
+		navigate({
+			type: type ?? null,
+			...(keepCategory ? {} : { category: null }),
+			...(keepSubcategory ? {} : { subcategory: null })
+		});
 	}
 	function onCategoryChange(e: Event) {
 		navigate({ category: (e.currentTarget as HTMLSelectElement).value || null, subcategory: null });
@@ -229,7 +257,7 @@
 						class="w-full rounded-md border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
 					>
 						<option value="">All categories</option>
-						{#each categories as category (category.id)}
+						{#each categoryOptions as category (category.id)}
 							<option value={String(category.id)}>{category.name}</option>
 						{/each}
 					</select>
