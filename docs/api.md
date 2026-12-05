@@ -421,7 +421,7 @@ change in net worth over the range.
 ```json
 {
   "date_from": null, "date_to": null,
-  "months": [ { "month": "2023-12", "income": "3751.70", "expense": "3778.50", "net": "-26.80" } ],
+  "months": [ { "month": "2026-12", "income": "3751.70", "expense": "3778.50", "net": "-26.80" } ],
   "totals": { "income": "20928.42", "expense": "16825.25", "net": "4103.17" }
 }
 ```
