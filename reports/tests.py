@@ -113,6 +113,23 @@ class OffBudgetReportTests(APITestCase):
             Decimal(str(resp.data["months"][0]["total"])), Decimal("800.00")
         )
 
+    def test_spending_daily_breaks_down_by_day_and_category(self):
+        resp = self.client.get(
+            reverse("report-spending-daily"),
+            {"date_from": "2026-07-01", "date_to": "2026-07-31"},
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        days = {d["date"]: Decimal(str(d["total"])) for d in resp.data["days"]}
+        # Rent on the 2nd and fund-spend on the 20th; the contribution on the
+        # 5th is a transfer, so that day has no spending.
+        self.assertEqual(
+            days, {"2026-07-02": Decimal("1500.00"), "2026-07-20": Decimal("800.00")}
+        )
+        self.assertEqual(
+            [(c["name"], Decimal(str(c["total"]))) for c in resp.data["categories"]],
+            [("Housing", Decimal("2300.00"))],
+        )
+
     def test_cashflow_tracks_net_worth_not_budget(self):
         """Cashflow ignores the contribution (a transfer — net worth unchanged)
         and counts the fund spend (money really left), so net == Δ net worth."""

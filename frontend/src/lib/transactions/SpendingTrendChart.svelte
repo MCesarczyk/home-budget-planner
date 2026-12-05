@@ -1,16 +1,20 @@
 <script lang="ts">
-	import type { SpendingMonthlyReport } from './types';
+	import type { SpendingDailyReport, SpendingMonthlyReport } from './types';
 
 	let {
 		report,
 		loading,
 		error,
-		label
+		label,
+		highlight = null
 	}: {
-		report: SpendingMonthlyReport | null;
+		/** A monthly report draws a bar per month; a daily one a bar per day. */
+		report: SpendingMonthlyReport | SpendingDailyReport | null;
 		loading: boolean;
 		error: string;
 		label: string;
+		/** Period key to emphasise — "YYYY-MM" (monthly) or "YYYY-MM-DD" (daily). */
+		highlight?: string | null;
 	} = $props();
 
 	// Eight categorical slots in fixed order (validated for colour-vision
@@ -33,9 +37,38 @@
 		'Nov',
 		'Dec'
 	];
-	function fmtMonth(m: string): string {
-		const [year, month] = m.split('-');
-		return `${MONTH_NAMES[Number(month) - 1]} ${year.slice(2)}`;
+	const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+	let daily = $derived(report !== null && 'days' in report);
+
+	// Normalised periods: { key, total, categories } whichever report we got.
+	let periods = $derived(
+		!report
+			? []
+			: 'days' in report
+				? report.days.map((d) => ({ key: d.date, total: d.total, categories: d.categories }))
+				: report.months.map((m) => ({ key: m.month, total: m.total, categories: m.categories }))
+	);
+
+	/** Axis label: "Nov 26" for a month, the day number for a day. */
+	function fmtAxis(key: string): string {
+		const [year, month, day] = key.split('-');
+		return day ? String(Number(day)) : `${MONTH_NAMES[Number(month) - 1]} ${year.slice(2)}`;
+	}
+
+	/** Full label (tooltip, table): "Nov 26" for a month, "Mon 3 Nov" for a day. */
+	function fmtFull(key: string): string {
+		const [year, month, day] = key.split('-').map(Number);
+		if (!day) return fmtAxis(key);
+		const weekday = WEEKDAYS[new Date(year, month - 1, day).getDay()];
+		return `${weekday} ${day} ${MONTH_NAMES[month - 1]}`;
+	}
+
+	function isWeekend(key: string): boolean {
+		const [year, month, day] = key.split('-').map(Number);
+		if (!day) return false;
+		const wd = new Date(year, month - 1, day).getDay();
+		return wd === 0 || wd === 6;
 	}
 
 	const fmt = new Intl.NumberFormat(undefined, {
@@ -77,23 +110,44 @@
 
 	let seriesIndex = $derived(new Map(series.map((s, i) => [s.id, i])));
 
-	interface MonthRow {
-		month: string;
+	interface PeriodRow {
+		/** "YYYY-MM" or "YYYY-MM-DD" */
+		key: string;
 		total: number;
 		/** Value per series, in series order (0 when absent). */
 		values: number[];
 	}
 
-	let rows = $derived.by<MonthRow[]>(() =>
-		(report?.months ?? []).map((m) => {
+	const pad = (n: number) => String(n).padStart(2, '0');
+
+	function nextKey(key: string): string {
+		const [y, m, d] = key.split('-').map(Number);
+		if (!d) return m === 12 ? `${y + 1}-01` : `${y}-${pad(m + 1)}`;
+		const next = new Date(y, m - 1, d + 1);
+		return `${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}`;
+	}
+
+	// The API only returns periods that have spending; fill the gaps (between the
+	// requested bounds, or the first/last period when unbounded) with empty ones
+	// so the time axis stays continuous.
+	let rows = $derived.by<PeriodRow[]>(() => {
+		if (!periods.length) return [];
+		const byKey = new Map(periods.map((p) => [p.key, p]));
+		const len = daily ? 10 : 7;
+		const start = report?.date_from?.slice(0, len) ?? periods[0].key;
+		const end = report?.date_to?.slice(0, len) ?? periods[periods.length - 1].key;
+		const out: PeriodRow[] = [];
+		for (let key = start; key <= end; key = nextKey(key)) {
 			const values = series.map(() => 0);
-			for (const c of m.categories) {
+			const p = byKey.get(key);
+			for (const c of p?.categories ?? []) {
 				const idx = seriesIndex.get(c.id) ?? seriesIndex.get(OTHER_ID);
 				if (idx !== undefined) values[idx] += Number(c.total);
 			}
-			return { month: m.month, total: Number(m.total), values };
-		})
-	);
+			out.push({ key, total: Number(p?.total ?? 0), values });
+		}
+		return out;
+	});
 
 	// Fixed SVG coordinate space; the element scales to its container width.
 	const W = 640;
@@ -119,7 +173,7 @@
 	let ppu = $derived(plotH / maxV);
 	let slotW = $derived(plotW / Math.max(1, rows.length));
 	let barW = $derived(Math.min(24, slotW * 0.6));
-	let labelStep = $derived(Math.ceil(rows.length / 12));
+	let labelStep = $derived(Math.ceil(rows.length / (daily ? 16 : 12)));
 	const baseY = PAD_T + plotH;
 
 	interface Segment {
@@ -131,7 +185,7 @@
 
 	// Stack bottom-up in series order (largest category at the baseline), with a
 	// 2px surface gap between touching segments.
-	function segments(row: MonthRow): Segment[] {
+	function segments(row: PeriodRow): Segment[] {
 		const out: Segment[] = [];
 		let y = baseY;
 		row.values.forEach((v, i) => {
@@ -161,7 +215,9 @@
 	<div
 		class="flex items-baseline justify-between border-b border-slate-200 px-4 py-3 dark:border-slate-800"
 	>
-		<h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">Spending by month</h2>
+		<h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">
+			Spending by {daily ? 'day' : 'month'}
+		</h2>
 		<span class="text-xs text-slate-500 dark:text-slate-400">{label}</span>
 	</div>
 
@@ -169,7 +225,7 @@
 		<p class="p-8 text-center text-sm text-slate-500 dark:text-slate-400">Loading…</p>
 	{:else if error}
 		<p class="p-8 text-center text-sm text-red-600 dark:text-red-400">{error}</p>
-	{:else if rows.length === 0}
+	{:else if periods.length === 0}
 		<p class="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
 			No spending in this period.
 		</p>
@@ -192,7 +248,7 @@
 					viewBox="0 0 {W} {H}"
 					class="w-full"
 					role="img"
-					aria-label="Monthly spending stacked by category"
+					aria-label="{daily ? 'Daily' : 'Monthly'} spending stacked by category"
 				>
 					{#each ticks as t (t)}
 						{@const y = baseY - t * ppu}
@@ -211,16 +267,26 @@
 						>
 					{/each}
 
-					{#each rows as row, i (row.month)}
+					{#each rows as row, i (row.key)}
 						{@const cx = PAD_L + slotW * (i + 0.5)}
 						{@const x = cx - barW / 2}
-						{#if hovered === i}
+						{#if hovered === i || row.key === highlight}
 							<rect
 								x={PAD_L + slotW * i}
 								y={PAD_T}
 								width={slotW}
 								height={plotH}
 								class="fill-slate-100 dark:fill-slate-800/60"
+								data-testid={row.key === highlight ? 'highlight' : undefined}
+							/>
+						{:else if isWeekend(row.key)}
+							<!-- Faint weekend band so the week rhythm reads at a glance. -->
+							<rect
+								x={PAD_L + slotW * i}
+								y={PAD_T}
+								width={slotW}
+								height={plotH}
+								class="fill-slate-50 dark:fill-slate-800/25"
 							/>
 						{/if}
 						{#each segments(row) as seg, j (j)}
@@ -230,9 +296,16 @@
 								<rect {x} y={seg.y} width={barW} height={seg.h} style:fill={seg.color} />
 							{/if}
 						{/each}
-						{#if i % labelStep === 0}
-							<text x={cx} y={H - 10} text-anchor="middle" class="fill-slate-400 text-[10px]">
-								{fmtMonth(row.month)}
+						{#if i % labelStep === 0 || row.key === highlight}
+							<text
+								x={cx}
+								y={H - 10}
+								text-anchor="middle"
+								class={row.key === highlight
+									? 'fill-slate-700 text-[10px] font-semibold dark:fill-slate-200'
+									: 'fill-slate-400 text-[10px]'}
+							>
+								{fmtAxis(row.key)}
 							</text>
 						{/if}
 						<!-- Full-height hit target, wider than the bar itself. -->
@@ -243,7 +316,7 @@
 							height={plotH}
 							fill="transparent"
 							role="presentation"
-							data-testid="month-hit"
+							data-testid="period-hit"
 							onmouseenter={() => (hovered = i)}
 							onmouseleave={() => (hovered = null)}
 						/>
@@ -262,7 +335,7 @@
 						<div
 							class="mb-1.5 flex justify-between font-semibold text-slate-900 dark:text-slate-100"
 						>
-							<span>{fmtMonth(row.month)}</span>
+							<span>{fmtFull(row.key)}</span>
 							<span>{fmt.format(row.total)}</span>
 						</div>
 						<ul class="space-y-0.5">
@@ -299,7 +372,7 @@
 					<table class="w-full text-xs">
 						<thead>
 							<tr class="text-left text-slate-500 dark:text-slate-400">
-								<th class="py-1 pr-3 font-medium">Month</th>
+								<th class="py-1 pr-3 font-medium">{daily ? 'Day' : 'Month'}</th>
 								{#each series as s (s.id)}
 									<th class="py-1 pr-3 text-right font-medium whitespace-nowrap">{s.name}</th>
 								{/each}
@@ -307,9 +380,9 @@
 							</tr>
 						</thead>
 						<tbody class="divide-y divide-slate-100 dark:divide-slate-800">
-							{#each rows as row (row.month)}
+							{#each rows as row (row.key)}
 								<tr class="text-slate-700 dark:text-slate-300">
-									<td class="py-1 pr-3 whitespace-nowrap">{fmtMonth(row.month)}</td>
+									<td class="py-1 pr-3 whitespace-nowrap">{fmtFull(row.key)}</td>
 									{#each row.values as v, k (k)}
 										<td class="py-1 pr-3 text-right tabular-nums">{v ? fmt.format(v) : '–'}</td>
 									{/each}

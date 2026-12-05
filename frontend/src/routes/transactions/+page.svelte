@@ -8,6 +8,7 @@
 	import {
 		fetchCategories,
 		fetchSpending,
+		fetchSpendingDaily,
 		fetchSpendingMonthly,
 		fetchSubcategories,
 		fetchTransactions,
@@ -21,10 +22,12 @@
 		monthRange,
 		shiftMonth,
 		shiftYear,
+		today,
 		yearRange
 	} from '$lib/transactions/helpers';
 	import type {
 		Category,
+		SpendingDailyReport,
 		SpendingMonthlyReport,
 		SpendingReport,
 		Subcategory,
@@ -63,7 +66,7 @@
 	let spendingLoading = $state(true);
 	let spendingError = $state('');
 
-	let trend = $state<SpendingMonthlyReport | null>(null);
+	let trend = $state<SpendingMonthlyReport | SpendingDailyReport | null>(null);
 	let trendLoading = $state(true);
 	let trendError = $state('');
 
@@ -113,19 +116,21 @@
 		loadSpending(dateRange);
 	});
 
-	// The monthly trend only makes sense across several months.
-	let showTrend = $derived(mode !== 'month');
+	// Spending over time for the selected period: a bar per day in the month
+	// view (today highlighted when it falls in the month), a bar per month in the
+	// year and all-time views.
+	let trendHighlight = $derived(mode === 'month' && month === currentMonth() ? today() : null);
 	$effect(() => {
-		if (!auth.isAuthenticated || !showTrend) return;
-		loadTrend(dateRange);
+		if (!auth.isAuthenticated) return;
+		loadTrend(dateRange, mode === 'month');
 	});
 
-	async function loadTrend(range: DateRange) {
+	async function loadTrend(range: DateRange, daily: boolean) {
 		const id = ++trendReqId;
 		trendLoading = true;
 		trendError = '';
 		try {
-			const data = await fetchSpendingMonthly(range);
+			const data = await (daily ? fetchSpendingDaily(range) : fetchSpendingMonthly(range));
 			if (id !== trendReqId) return;
 			trend = data;
 		} catch (e) {
@@ -211,7 +216,7 @@
 	function reload() {
 		load(filters, pageNum);
 		loadSpending(dateRange);
-		if (showTrend) loadTrend(dateRange);
+		loadTrend(dateRange, mode === 'month');
 	}
 	function openNew() {
 		editing = null;
@@ -394,16 +399,15 @@
 			</div>
 		</div>
 
-		{#if showTrend}
-			<div class="mb-4">
-				<SpendingTrendChart
-					report={trend}
-					loading={trendLoading}
-					error={trendError}
-					label={periodLabel}
-				/>
-			</div>
-		{/if}
+		<div class="mb-4">
+			<SpendingTrendChart
+				report={trend}
+				loading={trendLoading}
+				error={trendError}
+				label={periodLabel}
+				highlight={trendHighlight}
+			/>
+		</div>
 
 		<div class="grid gap-4 lg:grid-cols-3">
 			<div class="overflow-auto lg:col-span-2">

@@ -1,7 +1,7 @@
 from decimal import Decimal
 
 from django.db.models import Sum
-from django.db.models.functions import TruncMonth
+from django.db.models.functions import TruncDay, TruncMonth
 from django.utils.dateparse import parse_date
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
@@ -16,6 +16,7 @@ from .serializers import (
     CashflowReportSerializer,
     NetWorthSerializer,
     PurposesReportSerializer,
+    SpendingDailyReportSerializer,
     SpendingMonthlyReportSerializer,
     SpendingReportSerializer,
 )
@@ -165,6 +166,40 @@ class SpendingView(APIView):
         return Response(SpendingReportSerializer(data).data)
 
 
+def _spending_breakdown(qs, trunc, fmt, key):
+    """Group a spending queryset by period (`trunc` of tx_date) and category.
+
+    Returns (categories, periods): every category in the range, largest total
+    first; and one entry per period that has spending — `{key: fmt(period),
+    total, categories: [{id, total}]}` — carrying only the categories it has."""
+    rows = (
+        qs.annotate(period=trunc("tx_date"))
+        .values("period", "subcategory__category__id", "subcategory__category__name")
+        .annotate(total=Sum("amount"))
+        .order_by("period", "subcategory__category__name")
+    )
+
+    categories = {}
+    periods = {}
+    for r in rows:
+        cid = r["subcategory__category__id"]
+        cat = categories.setdefault(
+            cid,
+            {"id": cid, "name": r["subcategory__category__name"], "total": ZERO},
+        )
+        cat["total"] += r["total"]
+
+        label = r["period"].strftime(fmt)
+        period = periods.setdefault(
+            label, {key: label, "total": ZERO, "categories": []}
+        )
+        period["categories"].append({"id": cid, "total": r["total"]})
+        period["total"] += r["total"]
+
+    ordered = sorted(categories.values(), key=lambda c: (-c["total"], c["name"]))
+    return ordered, list(periods.values())
+
+
 class SpendingMonthlyView(APIView):
     """Spending per month, broken down by category — same boundary as
     SpendingView. `categories` lists every category present in the range,
@@ -173,40 +208,35 @@ class SpendingMonthlyView(APIView):
     @extend_schema(parameters=_DATE_PARAMS, responses=SpendingMonthlyReportSerializer)
     def get(self, request):
         date_from, date_to = _date_bounds(request)
-        rows = (
-            _spending_queryset(date_from, date_to)
-            .annotate(month=TruncMonth("tx_date"))
-            .values("month", "subcategory__category__id", "subcategory__category__name")
-            .annotate(total=Sum("amount"))
-            .order_by("month", "subcategory__category__name")
+        categories, months = _spending_breakdown(
+            _spending_queryset(date_from, date_to), TruncMonth, "%Y-%m", "month"
         )
-
-        categories = {}
-        months = {}
-        for r in rows:
-            cid = r["subcategory__category__id"]
-            cat = categories.setdefault(
-                cid,
-                {"id": cid, "name": r["subcategory__category__name"], "total": ZERO},
-            )
-            cat["total"] += r["total"]
-
-            key = r["month"].strftime("%Y-%m")
-            month = months.setdefault(
-                key, {"month": key, "total": ZERO, "categories": []}
-            )
-            month["categories"].append({"id": cid, "total": r["total"]})
-            month["total"] += r["total"]
-
         data = {
             "date_from": date_from,
             "date_to": date_to,
-            "categories": sorted(
-                categories.values(), key=lambda c: (-c["total"], c["name"])
-            ),
-            "months": list(months.values()),
+            "categories": categories,
+            "months": months,
         }
         return Response(SpendingMonthlyReportSerializer(data).data)
+
+
+class SpendingDailyView(APIView):
+    """Spending per day, broken down by category — the daily counterpart of
+    SpendingMonthlyView (same boundary and shape, keyed by `date`)."""
+
+    @extend_schema(parameters=_DATE_PARAMS, responses=SpendingDailyReportSerializer)
+    def get(self, request):
+        date_from, date_to = _date_bounds(request)
+        categories, days = _spending_breakdown(
+            _spending_queryset(date_from, date_to), TruncDay, "%Y-%m-%d", "date"
+        )
+        data = {
+            "date_from": date_from,
+            "date_to": date_to,
+            "categories": categories,
+            "days": days,
+        }
+        return Response(SpendingDailyReportSerializer(data).data)
 
 
 class CashflowView(APIView):

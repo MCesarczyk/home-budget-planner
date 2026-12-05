@@ -71,7 +71,7 @@ describe('SpendingTrendChart', () => {
 		});
 		// Bottom segments are rects, top segments rounded paths.
 		expect(container.querySelectorAll('svg path').length).toBe(2);
-		const segs = container.querySelectorAll('svg rect:not([data-testid="month-hit"])');
+		const segs = container.querySelectorAll('svg rect:not([data-testid="period-hit"])');
 		expect(segs.length).toBe(2);
 	});
 
@@ -103,13 +103,67 @@ describe('SpendingTrendChart', () => {
 			error: '',
 			label: 'This year'
 		});
-		const hit = container.querySelector('[data-testid="month-hit"]')!;
+		const hit = container.querySelector('[data-testid="period-hit"]')!;
 		hit.dispatchEvent(new MouseEvent('mouseenter'));
 
 		const tooltip = page.getByRole('tooltip');
 		await expect.element(tooltip).toBeInTheDocument();
 		await expect.element(tooltip.getByText('Jan 26')).toBeInTheDocument();
 		await expect.element(tooltip.getByText('Housing')).toBeInTheDocument();
+	});
+
+	it('fills months without spending so the time axis is continuous', async () => {
+		render(SpendingTrendChart, {
+			report: {
+				date_from: '2026-01-01',
+				date_to: '2026-04-30',
+				categories: [{ id: 1, name: 'Housing', total: '1500.00' }],
+				months: [{ month: '2026-02', total: '1500.00', categories: [{ id: 1, total: '1500.00' }] }]
+			},
+			loading: false,
+			error: '',
+			label: 'Last 12 months'
+		});
+		for (const m of ['Jan 26', 'Feb 26', 'Mar 26', 'Apr 26']) {
+			await expect.element(page.getByText(m, { exact: true })).toBeInTheDocument();
+		}
+	});
+
+	it('emphasises the highlighted month', async () => {
+		const { container } = render(SpendingTrendChart, {
+			report,
+			loading: false,
+			error: '',
+			label: 'Last 12 months',
+			highlight: '2026-02'
+		});
+		expect(container.querySelectorAll('[data-testid="highlight"]').length).toBe(1);
+	});
+
+	it('draws a bar slot per day of the month for a daily report', async () => {
+		const { container } = render(SpendingTrendChart, {
+			report: {
+				date_from: '2026-11-01',
+				date_to: '2026-11-30',
+				categories: [{ id: 1, name: 'Food', total: '60.00' }],
+				days: [
+					{ date: '2026-11-03', total: '40.00', categories: [{ id: 1, total: '40.00' }] },
+					{ date: '2026-11-17', total: '20.00', categories: [{ id: 1, total: '20.00' }] }
+				]
+			},
+			loading: false,
+			error: '',
+			label: 'This month',
+			highlight: '2026-11-17'
+		});
+		await expect.element(page.getByText('Spending by day')).toBeInTheDocument();
+		expect(container.querySelectorAll('[data-testid="period-hit"]').length).toBe(30);
+		expect(container.querySelectorAll('[data-testid="highlight"]').length).toBe(1);
+
+		container
+			.querySelectorAll('[data-testid="period-hit"]')[2]
+			.dispatchEvent(new MouseEvent('mouseenter'));
+		await expect.element(page.getByRole('tooltip').getByText('Tue 3 Nov')).toBeInTheDocument();
 	});
 
 	it('offers a table view', async () => {

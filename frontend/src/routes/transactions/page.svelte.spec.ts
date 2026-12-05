@@ -26,6 +26,7 @@ vi.mock('$lib/transactions/api', () => ({
 	fetchSubcategories: vi.fn(),
 	fetchSpending: vi.fn(),
 	fetchSpendingMonthly: vi.fn(),
+	fetchSpendingDaily: vi.fn(),
 	fetchAccounts: vi.fn(),
 	createTransaction: vi.fn(),
 	updateTransaction: vi.fn(),
@@ -38,6 +39,7 @@ const fetchCategories = vi.mocked(api.fetchCategories);
 const fetchSubcategories = vi.mocked(api.fetchSubcategories);
 const fetchSpending = vi.mocked(api.fetchSpending);
 const fetchSpendingMonthly = vi.mocked(api.fetchSpendingMonthly);
+const fetchSpendingDaily = vi.mocked(api.fetchSpendingDaily);
 const fetchAccounts = vi.mocked(api.fetchAccounts);
 
 const emptyReport = { date_from: null, date_to: null, total: '0.00', categories: [] };
@@ -97,6 +99,12 @@ beforeEach(async () => {
 	fetchCategories.mockResolvedValue(categories);
 	fetchSubcategories.mockResolvedValue(subcategories);
 	fetchSpending.mockResolvedValue(emptyReport);
+	fetchSpendingDaily.mockResolvedValue({
+		date_from: null,
+		date_to: null,
+		categories: [],
+		days: []
+	});
 	fetchSpendingMonthly.mockResolvedValue({
 		date_from: null,
 		date_to: null,
@@ -256,13 +264,14 @@ describe('transactions page', () => {
 		);
 	});
 
-	it('shows the monthly spending trend only in the year and all-time views', async () => {
+	it('loads spending per day in the month view and per month in the year/all views', async () => {
 		fetchTransactions.mockResolvedValue(envelope([]));
 		render(Page);
 
 		await expect.element(page.getByText('No transactions this month.')).toBeInTheDocument();
+		expect(fetchSpendingDaily).toHaveBeenLastCalledWith(monthRange(currentMonth()));
 		expect(fetchSpendingMonthly).not.toHaveBeenCalled();
-		await expect.element(page.getByText('Spending by month')).not.toBeInTheDocument();
+		await expect.element(page.getByText('Spending by day')).toBeInTheDocument();
 
 		await page.getByRole('button', { name: 'Year' }).click();
 		await vi.waitFor(() =>

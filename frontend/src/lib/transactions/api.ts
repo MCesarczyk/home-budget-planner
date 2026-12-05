@@ -3,6 +3,7 @@ import type {
 	Account,
 	Category,
 	Paginated,
+	SpendingDailyReport,
 	SpendingMonthlyReport,
 	SpendingReport,
 	Subcategory,
@@ -104,4 +105,8 @@ export function fetchSpending(range: DateRange = {}): Promise<SpendingReport> {
 
 export function fetchSpendingMonthly(range: DateRange = {}): Promise<SpendingMonthlyReport> {
 	return apiJson<SpendingMonthlyReport>(`/reports/spending/monthly/${rangeQuery(range)}`);
+}
+
+export function fetchSpendingDaily(range: DateRange = {}): Promise<SpendingDailyReport> {
+	return apiJson<SpendingDailyReport>(`/reports/spending/daily/${rangeQuery(range)}`);
 }
