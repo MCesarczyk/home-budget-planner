@@ -14,7 +14,12 @@
 		type TransactionFilters
 	} from '$lib/transactions/api';
 	import { parsePeriod, periodRange, type PeriodMode } from '$lib/transactions/helpers';
-	import type { Category, Subcategory, Transaction } from '$lib/transactions/types';
+	import type {
+		Category,
+		Subcategory,
+		Transaction,
+		TransactionType
+	} from '$lib/transactions/types';
 	import PeriodSwitcher from '$lib/transactions/PeriodSwitcher.svelte';
 	import TransactionModal from '$lib/transactions/TransactionModal.svelte';
 	import { createMediaQuery, SM_QUERY } from '$lib/responsive.svelte';
@@ -23,6 +28,12 @@
 
 	let params = $derived(page.url.searchParams);
 	let period = $derived(parsePeriod(params));
+	const TYPES: { value: TransactionType; label: string }[] = [
+		{ value: 'expense', label: 'Expenses' },
+		{ value: 'income', label: 'Income' },
+		{ value: 'transfer', label: 'Transfers' }
+	];
+	let txType = $derived(TYPES.find((t) => t.value === params.get('type'))?.value);
 	let categoryId = $derived(params.get('category') ?? '');
 	let subcategoryId = $derived(params.get('subcategory') ?? '');
 	let pageNum = $derived(Math.max(1, Number(params.get('page')) || 1));
@@ -56,6 +67,7 @@
 
 	let filters = $derived<TransactionFilters>({
 		...dateRange,
+		...(txType ? { type: txType } : {}),
 		...(subcategoryId
 			? { subcategory: Number(subcategoryId) }
 			: categoryId
@@ -117,6 +129,9 @@
 	}
 	function setYear(next: string) {
 		navigate({ year: next });
+	}
+	function onTypeChange(e: Event) {
+		navigate({ type: (e.currentTarget as HTMLSelectElement).value || null });
 	}
 	function onCategoryChange(e: Event) {
 		navigate({ category: (e.currentTarget as HTMLSelectElement).value || null, subcategory: null });
@@ -195,6 +210,18 @@
 
 			<div class="flex w-full flex-col items-center gap-3 sm:flex-row">
 				<div class="flex w-full gap-3">
+					<select
+						aria-label="Type"
+						value={txType ?? ''}
+						onchange={onTypeChange}
+						class="w-full rounded-md border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+					>
+						<option value="">All types</option>
+						{#each TYPES as t (t.value)}
+							<option value={t.value}>{t.label}</option>
+						{/each}
+					</select>
+
 					<select
 						aria-label="Category"
 						value={categoryId}

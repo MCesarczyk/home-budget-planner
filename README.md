@@ -175,7 +175,7 @@ writing a client.
 | | |
 |---|---|
 | `/` | Settings — accounts, purposes, categories, subcategories |
-| `/transactions` | history with period and category filters; add / edit transactions |
+| `/transactions` | history with period, type and category filters; add / edit transactions |
 | `/spending` | spending by category for a period, with a per-day (month view) or per-month (year / all-time) chart; categories link to their filtered transactions |
 | `/budget` | monthly plan and realisation progress |
 | `/finances` | net worth and savings-purpose progress |

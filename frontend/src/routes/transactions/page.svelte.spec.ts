@@ -204,6 +204,35 @@ describe('transactions page', () => {
 		);
 	});
 
+	it('filters by the selected type alongside the category, and writes it into the URL', async () => {
+		fetchTransactions.mockResolvedValue(envelope([]));
+		setUrl('/transactions?category=1');
+		render(Page);
+
+		await expect.element(page.getByText('No transactions this month.')).toBeInTheDocument();
+		await page.getByRole('combobox', { name: 'Type' }).selectOptions('expense');
+
+		await vi.waitFor(() =>
+			expect(fetchTransactions).toHaveBeenLastCalledWith(
+				{ ...monthRange(currentMonth()), type: 'expense', category: 1 },
+				1
+			)
+		);
+		const { page: navPage } = await import('./nav.mock.svelte');
+		expect(navPage.url.searchParams.get('type')).toBe('expense');
+	});
+
+	it('ignores an unknown type in the URL', async () => {
+		fetchTransactions.mockResolvedValue(envelope([]));
+		setUrl('/transactions?type=bogus');
+		render(Page);
+
+		await vi.waitFor(() =>
+			expect(fetchTransactions).toHaveBeenLastCalledWith(monthRange(currentMonth()), 1)
+		);
+		await expect.element(page.getByRole('combobox', { name: 'Type' })).toHaveValue('');
+	});
+
 	it('narrows the subcategory options to the chosen category', async () => {
 		fetchTransactions.mockResolvedValue(envelope([]));
 		render(Page);

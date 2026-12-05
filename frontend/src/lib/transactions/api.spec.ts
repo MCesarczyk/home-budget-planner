@@ -73,6 +73,12 @@ describe('fetchTransactions', () => {
 		expect(path).toContain('subcategory=7');
 	});
 
+	it('passes the transaction type as a query param', async () => {
+		apiJson.mockResolvedValueOnce(pageOf([], null));
+		await fetchTransactions({ type: 'transfer' });
+		expect(apiJson.mock.calls[0][0]).toContain('type=transfer');
+	});
+
 	it('returns the pagination envelope from the endpoint', async () => {
 		const payload = pageOf([tx(1)], 'http://x/api/v1/transactions/?page=2');
 		apiJson.mockResolvedValueOnce(payload);

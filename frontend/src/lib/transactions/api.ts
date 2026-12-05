@@ -7,7 +7,8 @@ import type {
 	SpendingMonthlyReport,
 	SpendingReport,
 	Subcategory,
-	Transaction
+	Transaction,
+	TransactionType
 } from './types';
 
 export const PAGE_SIZE = 50;
@@ -27,6 +28,7 @@ export interface DateRange {
 }
 
 export interface TransactionFilters extends DateRange {
+	type?: TransactionType;
 	category?: number;
 	subcategory?: number;
 }
@@ -35,6 +37,7 @@ function buildQuery(filters: TransactionFilters, page: number): string {
 	const q = new URLSearchParams();
 	if (filters.dateFrom) q.set('date_from', filters.dateFrom);
 	if (filters.dateTo) q.set('date_to', filters.dateTo);
+	if (filters.type) q.set('type', filters.type);
 	if (filters.category) q.set('category', String(filters.category));
 	if (filters.subcategory) q.set('subcategory', String(filters.subcategory));
 	if (page > 1) q.set('page', String(page));
