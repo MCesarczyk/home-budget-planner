@@ -58,11 +58,9 @@ export interface SpendingSubcategory {
 }
 
 export interface SpendingCategory {
-	/** 0 for the synthetic "Transfers to own accounts" group. */
 	id: number;
 	name: string;
-	/** Category kind, or "transfer" for the synthetic "Transfers to own accounts"
-	 * group (uncategorised transfers out of checking, one line per account). */
+	/** Category kind. */
 	kind: string;
 	total: string;
 	subcategories: SpendingSubcategory[];

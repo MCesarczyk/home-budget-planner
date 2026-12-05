@@ -72,41 +72,6 @@ describe('SpendingSummary', () => {
 			.toHaveAttribute('href', '/transactions?subcategory=10');
 	});
 
-	it('does not link the synthetic transfers-to-own-accounts group', async () => {
-		render(SpendingSummary, {
-			report: {
-				...report,
-				categories: [
-					...report.categories,
-					{
-						id: 0,
-						name: 'Transfers to own accounts',
-						kind: 'transfer',
-						total: '250.00',
-						subcategories: [{ id: -3, name: 'Everyday Savings', total: '250.00' }]
-					}
-				]
-			},
-			loading: false,
-			error: '',
-			label: 'This month',
-			transactionsQuery: (f: { category?: number; subcategory?: number }) =>
-				`category=${f.category ?? ''}`
-		});
-
-		await expect
-			.element(page.getByRole('link', { name: 'Show Food transactions' }))
-			.toBeInTheDocument();
-		await expect
-			.element(page.getByRole('link', { name: 'Show Transfers to own accounts transactions' }))
-			.not.toBeInTheDocument();
-		await page.getByRole('button', { name: /Transfers to own accounts/ }).click();
-		await expect.element(page.getByText('Everyday Savings')).toBeInTheDocument();
-		await expect
-			.element(page.getByRole('link', { name: /Everyday Savings/ }))
-			.not.toBeInTheDocument();
-	});
-
 	it('unfolds the categories in a focus request, again when seq changes', async () => {
 		const props = $state({
 			report,
