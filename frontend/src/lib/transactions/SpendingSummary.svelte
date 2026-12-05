@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import { SvelteSet } from 'svelte/reactivity';
 	import type { SpendingReport } from './types';
 
@@ -6,12 +7,18 @@
 		report,
 		loading,
 		error,
-		label
+		label,
+		transactionsQuery
 	}: {
 		report: SpendingReport | null;
 		loading: boolean;
 		error: string;
 		label: string;
+		/**
+		 * When given, categories and subcategories link to /transactions with the
+		 * query string this returns for them (e.g. the period plus the filter).
+		 */
+		transactionsQuery?: (filter: { category?: number; subcategory?: number }) => string;
 	} = $props();
 
 	const expanded = new SvelteSet<number>();
@@ -46,32 +53,53 @@
 			<span class="font-semibold text-slate-900 dark:text-slate-100">{report.total}</span>
 		</div>
 
-		<ul
-			class="max-h-[calc(100vh-16rem)] scrollbar-thin overflow-y-auto border-t border-slate-100 dark:border-slate-800"
-		>
+		<ul class="border-t border-slate-100 dark:border-slate-800">
 			{#each report.categories as category (category.id)}
 				<li class="border-b border-slate-100 last:border-b-0 dark:border-slate-800">
-					<button
-						type="button"
-						onclick={() => toggle(category.id)}
-						aria-expanded={expanded.has(category.id)}
-						class="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm hover:bg-slate-50 dark:hover:bg-slate-800/50"
-					>
-						<span class="w-3 text-xs text-slate-400 dark:text-slate-500">
-							{expanded.has(category.id) ? '▾' : '▸'}
-						</span>
-						<span class="flex-1 text-slate-700 dark:text-slate-300">{category.name}</span>
-						<span class="font-medium text-slate-900 dark:text-slate-100">{category.total}</span>
-					</button>
+					<div class="flex items-center hover:bg-slate-50 dark:hover:bg-slate-800/50">
+						<button
+							type="button"
+							onclick={() => toggle(category.id)}
+							aria-expanded={expanded.has(category.id)}
+							class="flex flex-1 items-center gap-2 py-2.5 pl-4 text-left text-sm {transactionsQuery
+								? 'pr-2'
+								: 'pr-4'}"
+						>
+							<span class="w-3 text-xs text-slate-400 dark:text-slate-500">
+								{expanded.has(category.id) ? '▾' : '▸'}
+							</span>
+							<span class="flex-1 text-slate-700 dark:text-slate-300">{category.name}</span>
+							<span class="font-medium text-slate-900 dark:text-slate-100">{category.total}</span>
+						</button>
+						{#if transactionsQuery}
+							<a
+								href={resolve(`/transactions?${transactionsQuery({ category: category.id })}`)}
+								aria-label="Show {category.name} transactions"
+								title="Show transactions"
+								class="px-3 py-2.5 text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200"
+								>›</a
+							>
+						{/if}
+					</div>
 
 					{#if expanded.has(category.id)}
 						<ul class="pb-2">
 							{#each category.subcategories as sub (sub.id)}
-								<li
-									class="flex items-center justify-between py-1 pr-4 pl-9 text-sm text-slate-500 dark:text-slate-400"
-								>
-									<span>{sub.name}</span>
-									<span>{sub.total}</span>
+								<li class="text-sm text-slate-500 dark:text-slate-400">
+									{#if transactionsQuery}
+										<a
+											href={resolve(`/transactions?${transactionsQuery({ subcategory: sub.id })}`)}
+											class="flex items-center justify-between py-1 pr-9 pl-9 hover:bg-slate-50 hover:text-slate-700 dark:hover:bg-slate-800/50 dark:hover:text-slate-200"
+										>
+											<span>{sub.name}</span>
+											<span>{sub.total}</span>
+										</a>
+									{:else}
+										<div class="flex items-center justify-between py-1 pr-4 pl-9">
+											<span>{sub.name}</span>
+											<span>{sub.total}</span>
+										</div>
+									{/if}
 								</li>
 							{/each}
 						</ul>
