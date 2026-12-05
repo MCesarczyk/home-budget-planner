@@ -10,11 +10,11 @@ from wallets.models import Account, Purpose
 
 
 class OffBudgetReportTests(APITestCase):
-    """Spending is on the on-budget boundary (like budget progress): a
-    contribution into an off-budget fund is spend, anything spent back out of
-    it is not. Uncategorised contributions show under "Transfers to funds".
-    Cashflow instead tracks net worth: transfers are ignored, external flows on
-    any account count."""
+    """Spending is actual spending: purchases from any account (off-budget funds
+    included) plus transfers out of checking to own accounts — except into an
+    off-budget fund, which only sets money aside. Uncategorised counted
+    transfers show under "Transfers to own accounts". Cashflow instead tracks
+    net worth: transfers are ignored, external flows on any account count."""
 
     @classmethod
     def setUpTestData(cls):
@@ -32,7 +32,7 @@ class OffBudgetReportTests(APITestCase):
             name="Deposit", type="savings", purpose=fund
         )
 
-        # Contribution into the fund (categorised transfer) — spend.
+        # Contribution into the fund (categorised transfer) — set aside, not spend.
         Transaction.objects.create(
             source_account=cls.checking,
             destination_account=cls.deposit,
@@ -47,7 +47,7 @@ class OffBudgetReportTests(APITestCase):
             tx_date="2026-07-02",
             amount="1500.00",
         )
-        # Purpose-spend out of the fund — not spend (counted on the way in).
+        # Purpose-spend out of the fund — spend (the money actually leaves).
         Transaction.objects.create(
             source_account=cls.deposit,
             subcategory=cls.rent,
@@ -58,80 +58,99 @@ class OffBudgetReportTests(APITestCase):
     def setUp(self):
         self.client.force_authenticate(self.user)
 
-    def test_spending_counts_contribution_not_fund_spend(self):
+    def test_spending_counts_fund_spend_not_contribution(self):
         resp = self.client.get(reverse("report-spending"))
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         totals = {c["name"]: Decimal(str(c["total"])) for c in resp.data["categories"]}
-        self.assertEqual(totals.get("Savings"), Decimal("1000.00"))
-        # Housing shows only the checking rent; the 800 from the fund is excluded.
-        self.assertEqual(totals.get("Housing"), Decimal("1500.00"))
-        self.assertEqual(Decimal(str(resp.data["total"])), Decimal("2500.00"))
+        # The contribution into the off-budget fund is only set aside.
+        self.assertNotIn("Savings", totals)
+        # Housing: the checking rent and the 800 paid out of the fund.
+        self.assertEqual(totals.get("Housing"), Decimal("2300.00"))
+        self.assertEqual(Decimal(str(resp.data["total"])), Decimal("2300.00"))
 
     def test_spending_lists_each_subcategory_once(self):
-        """A subcategory used both for an expense and for a categorised
-        contribution into a fund is one line, not one per destination account."""
+        """A subcategory used both for an expense and for a categorised transfer
+        to own savings is one line, not one per destination account."""
+        savings = Account.objects.create(name="Savings acct", type="savings")
+        Transaction.objects.create(
+            source_account=self.checking,
+            destination_account=savings,
+            subcategory=self.emergency,
+            tx_date="2026-07-06",
+            amount="300.00",
+        )
         Transaction.objects.create(
             source_account=self.checking,
             subcategory=self.emergency,
-            tx_date="2026-07-06",
+            tx_date="2026-07-07",
             amount="40.00",
         )
         resp = self.client.get(reverse("report-spending"))
-        savings = next(c for c in resp.data["categories"] if c["name"] == "Savings")
+        savings_cat = next(c for c in resp.data["categories"] if c["name"] == "Savings")
         self.assertEqual(
-            [(s["id"], Decimal(str(s["total"]))) for s in savings["subcategories"]],
-            [(self.emergency.id, Decimal("1040.00"))],
+            [(s["id"], Decimal(str(s["total"]))) for s in savings_cat["subcategories"]],
+            [(self.emergency.id, Decimal("340.00"))],
         )
 
-    def test_spending_groups_uncategorised_fund_transfers(self):
+    def test_spending_groups_own_transfers(self):
+        savings = Account.objects.create(name="Savings acct", type="savings")
+        mortgage = Account.objects.create(name="Mortgage", type="liability")
         other_fund = Account.objects.create(
             name="Term deposit",
             type="savings",
             purpose=Purpose.objects.create(name="Rainy day", is_off_budget=True),
         )
-        on_budget_savings = Account.objects.create(name="Savings", type="savings")
-        # Uncategorised contribution into the fund — spend, grouped.
+        # Counted: out of checking to own accounts (uncategorised).
         Transaction.objects.create(
             source_account=self.checking,
-            destination_account=self.deposit,
+            destination_account=savings,
             tx_date="2026-07-10",
-            amount="250.00",
-        )
-        # Fund → fund rollover — not spend.
-        Transaction.objects.create(
-            source_account=self.deposit,
-            destination_account=other_fund,
-            tx_date="2026-07-11",
-            amount="300.00",
-        )
-        # Plain move to an on-budget account — not spend.
-        Transaction.objects.create(
-            source_account=self.checking,
-            destination_account=on_budget_savings,
-            tx_date="2026-07-12",
             amount="400.00",
         )
+        Transaction.objects.create(
+            source_account=self.checking,
+            destination_account=mortgage,
+            tx_date="2026-07-11",
+            amount="500.00",
+        )
+        # Not counted: transfers that don't start in checking.
+        for source, destination, amount in [
+            (savings, self.checking, "200.00"),
+            (self.deposit, self.checking, "300.00"),
+            (self.deposit, other_fund, "250.00"),
+        ]:
+            Transaction.objects.create(
+                source_account=source,
+                destination_account=destination,
+                tx_date="2026-07-12",
+                amount=amount,
+            )
 
         resp = self.client.get(reverse("report-spending"))
-        categories = {c["name"]: c for c in resp.data["categories"]}
-        group = categories["Transfers to funds"]
-        self.assertEqual((group["id"], group["kind"]), (0, "transfer"))
+        group = resp.data["categories"][-1]
         self.assertEqual(
-            [
+            (group["id"], group["name"], group["kind"]),
+            (0, "Transfers to own accounts", "transfer"),
+        )
+        self.assertEqual(
+            sorted(
                 (s["id"], s["name"], Decimal(str(s["total"])))
                 for s in group["subcategories"]
-            ],
-            [(-self.deposit.id, "Deposit", Decimal("250.00"))],
+            ),
+            sorted(
+                [
+                    (-savings.id, "Savings acct", Decimal("400.00")),
+                    (-mortgage.id, "Mortgage", Decimal("500.00")),
+                ]
+            ),
         )
-        # Listed after the real categories.
-        self.assertEqual(resp.data["categories"][-1]["name"], "Transfers to funds")
-        self.assertEqual(Decimal(str(resp.data["total"])), Decimal("2750.00"))
+        self.assertEqual(Decimal(str(resp.data["total"])), Decimal("3200.00"))
 
         monthly = self.client.get(reverse("report-spending-monthly")).data
         july = monthly["months"][0]
-        self.assertEqual(Decimal(str(july["total"])), Decimal("2750.00"))
+        self.assertEqual(Decimal(str(july["total"])), Decimal("3200.00"))
         self.assertIn(
-            (0, Decimal("250.00")),
+            (0, Decimal("900.00")),
             [(c["id"], Decimal(str(c["total"]))) for c in july["categories"]],
         )
 
@@ -147,11 +166,11 @@ class OffBudgetReportTests(APITestCase):
 
         self.assertEqual(
             [(c["name"], Decimal(str(c["total"]))) for c in resp.data["categories"]],
-            [("Housing", Decimal("3000.00")), ("Savings", Decimal("1000.00"))],
+            [("Housing", Decimal("3800.00"))],
         )
         months = {m["month"]: m for m in resp.data["months"]}
         self.assertEqual(list(months), ["2026-07", "2026-08"])
-        self.assertEqual(Decimal(str(months["2026-07"]["total"])), Decimal("2500.00"))
+        self.assertEqual(Decimal(str(months["2026-07"]["total"])), Decimal("2300.00"))
         self.assertEqual(Decimal(str(months["2026-08"]["total"])), Decimal("1500.00"))
 
     def test_spending_monthly_respects_date_range(self):
@@ -161,9 +180,9 @@ class OffBudgetReportTests(APITestCase):
         )
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.assertEqual(len(resp.data["months"]), 1)
-        # Only the contribution on the 5th; the fund-spend on the 20th is excluded.
+        # Only the fund-spend on the 20th; the contribution on the 5th is excluded.
         self.assertEqual(
-            Decimal(str(resp.data["months"][0]["total"])), Decimal("1000.00")
+            Decimal(str(resp.data["months"][0]["total"])), Decimal("800.00")
         )
 
     def test_spending_daily_breaks_down_by_day_and_category(self):
@@ -173,10 +192,10 @@ class OffBudgetReportTests(APITestCase):
         )
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         days = {d["date"]: Decimal(str(d["total"])) for d in resp.data["days"]}
-        # Rent on the 2nd and the contribution on the 5th; the fund-spend on the
-        # 20th was counted on the way in.
+        # Rent on the 2nd and fund-spend on the 20th; the contribution on the
+        # 5th was only set aside.
         self.assertEqual(
-            days, {"2026-07-02": Decimal("1500.00"), "2026-07-05": Decimal("1000.00")}
+            days, {"2026-07-02": Decimal("1500.00"), "2026-07-20": Decimal("800.00")}
         )
 
     def test_cashflow_tracks_net_worth_not_budget(self):

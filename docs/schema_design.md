@@ -258,10 +258,11 @@ Counting a fund's purpose-spend again would double-count it, and would blow a ho
 in the month's budget for something the user deliberately saved for.
 
 The predicates live in `transactions/aggregation.py` (`off_budget_account_ids()`,
-`flow_predicates()`) and are shared by the spending and budget-progress
-aggregations, so the two cannot drift apart. Spending additionally lists
-uncategorised fund contributions under a synthetic "Transfers to funds" group
-(one line per destination account). With no off-budget purposes they
+`flow_predicates()`) and drive the budget-progress aggregation. The spending
+report deliberately uses its own *actual-spending* rule (`reports/views.py`,
+`_spending_queryset`): purchases from any account including funds, plus transfers
+out of checking to own accounts except into an off-budget fund. With no off-budget
+purposes the predicates
 reduce to the plain leg-shape predicates above — behaviour is unchanged.
 
 **Cashflow is deliberately not on this boundary.** It reports flows across the
