@@ -95,6 +95,26 @@ describe('budget page', () => {
 		await vi.waitFor(() => expect(navPage.url.searchParams.get('month')).toBe('2023-11'));
 	});
 
+	it('steps between plans with the arrows, disabling them at the ends', async () => {
+		render(Page);
+		await expect.element(page.getByText('December Housing')).toBeInTheDocument();
+
+		const prev = page.getByRole('button', { name: 'Previous plan' });
+		const next = page.getByRole('button', { name: 'Next plan' });
+		await expect.element(next).toBeDisabled();
+		await expect.element(prev).toBeEnabled();
+
+		await prev.click();
+		await expect.element(page.getByText('November Housing')).toBeInTheDocument();
+		expect(fetchBudgetProgress).toHaveBeenCalledWith(4);
+		await expect.element(prev).toBeDisabled();
+		await expect.element(next).toBeEnabled();
+
+		await next.click();
+		const { page: navPage } = await import('./nav.mock.svelte');
+		await vi.waitFor(() => expect(navPage.url.searchParams.get('month')).toBe('2023-12'));
+	});
+
 	it('loads the month from the URL on deep link', async () => {
 		setUrl('/budget?month=2023-11');
 		render(Page);
