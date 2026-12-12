@@ -74,8 +74,14 @@
 
 	function setType(next: TransactionType) {
 		type = next;
-		categoryId = '';
-		subcategoryId = '';
+		// Keep the chosen category/subcategory when it is still valid for the new
+		// type (expense ↔ transfer share expense categories); clear it otherwise.
+		const nextKind = next === 'income' ? 'income' : 'expense';
+		const selected = categories.find((c) => String(c.id) === categoryId);
+		if (selected && selected.kind !== nextKind) {
+			categoryId = '';
+			subcategoryId = '';
+		}
 		validationError = '';
 	}
 

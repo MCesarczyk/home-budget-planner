@@ -125,6 +125,31 @@ describe('TransactionForm', () => {
 		expect(onsubmit).not.toHaveBeenCalled();
 	});
 
+	it('keeps category and subcategory when switching expense to transfer', async () => {
+		const { onsubmit } = setup();
+
+		await page.getByRole('combobox', { name: 'Category', exact: true }).selectOptions('1');
+		await page.getByRole('combobox', { name: 'Subcategory' }).selectOptions('10');
+		await page.getByRole('button', { name: 'Transfer' }).click();
+		await page.getByRole('spinbutton', { name: 'Amount' }).fill('50');
+		await page.getByRole('combobox', { name: 'From account', exact: true }).selectOptions('1');
+		await page.getByRole('combobox', { name: 'To account', exact: true }).selectOptions('2');
+		await page.getByRole('button', { name: 'Save' }).click();
+
+		expect(onsubmit).toHaveBeenCalledWith(expect.objectContaining({ subcategory: 10 }));
+	});
+
+	it('clears category when switching to a type with a different category kind', async () => {
+		setup();
+
+		await page.getByRole('combobox', { name: 'Category', exact: true }).selectOptions('1');
+		await page.getByRole('button', { name: 'Income' }).click();
+
+		await expect
+			.element(page.getByRole('combobox', { name: 'Category', exact: true }))
+			.toHaveValue('');
+	});
+
 	it('requires a positive amount', async () => {
 		const { onsubmit } = setup();
 
