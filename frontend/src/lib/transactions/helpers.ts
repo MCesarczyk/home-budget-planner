@@ -87,6 +87,74 @@ export function periodQuery(
 	return q.toString();
 }
 
+/**
+ * Evaluate a simple arithmetic formula typed into an amount field, e.g.
+ * "12.50+7,30*2". Supports + - * /, parentheses, unary minus and either "."
+ * or "," as the decimal separator. Returns the result rounded to 2 decimals,
+ * or null when the input is empty or not a valid formula. Never uses eval.
+ */
+export function evaluateAmount(input: string): number | null {
+	const src = input.replace(/\s+/g, '').replace(/,/g, '.');
+	if (!src) return null;
+	let pos = 0;
+
+	const peek = () => src[pos];
+
+	function number(): number | null {
+		const match = /^\d*\.?\d+|^\d+\.?/.exec(src.slice(pos));
+		if (!match) return null;
+		pos += match[0].length;
+		return Number(match[0]);
+	}
+
+	function factor(): number | null {
+		if (peek() === '-' || peek() === '+') {
+			const sign = src[pos++] === '-' ? -1 : 1;
+			const value = factor();
+			return value === null ? null : sign * value;
+		}
+		if (peek() === '(') {
+			pos++;
+			const value = expression();
+			if (value === null || peek() !== ')') return null;
+			pos++;
+			return value;
+		}
+		return number();
+	}
+
+	function term(): number | null {
+		let left = factor();
+		while (left !== null && (peek() === '*' || peek() === '/')) {
+			const op = src[pos++];
+			const right = factor();
+			if (right === null) return null;
+			left = op === '*' ? left * right : left / right;
+		}
+		return left;
+	}
+
+	function expression(): number | null {
+		let left = term();
+		while (left !== null && (peek() === '+' || peek() === '-')) {
+			const op = src[pos++];
+			const right = term();
+			if (right === null) return null;
+			left = op === '+' ? left + right : left - right;
+		}
+		return left;
+	}
+
+	const result = expression();
+	if (result === null || pos !== src.length || !Number.isFinite(result)) return null;
+	return Math.round(result * 100) / 100;
+}
+
+/** True when the amount input is a formula rather than a plain number. */
+export function isAmountFormula(input: string): boolean {
+	return /\d\s*[-+*/]|[()]/.test(input.trim());
+}
+
 export function periodLabel(mode: PeriodMode): string {
 	return mode === 'month' ? 'This month' : mode === 'year' ? 'This year' : 'All time';
 }

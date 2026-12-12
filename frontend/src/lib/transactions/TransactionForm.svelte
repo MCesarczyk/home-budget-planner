@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { TransactionCreateInput } from './api';
-	import { today } from './helpers';
+	import { evaluateAmount, isAmountFormula, today } from './helpers';
 	import type { Account, Category, Subcategory, Transaction, TransactionType } from './types';
 
 	let {
@@ -37,7 +37,7 @@
 					: '';
 		return {
 			type: initial?.type ?? 'expense',
-			amount: initial ? Number(initial.amount) : null,
+			amount: initial ? String(Number(initial.amount)) : '',
 			txDate: initial?.tx_date ?? today(),
 			comment: initial?.comment ?? '',
 			accountId: String(accountId),
@@ -51,7 +51,10 @@
 	const seeded = seed();
 
 	let type = $state<TransactionType>(seeded.type);
-	let amount = $state<number | null>(seeded.amount);
+	let amount = $state(seeded.amount);
+	// The amount field accepts a formula ("12.50+7.30"); preview its result while typing.
+	let amountIsFormula = $derived(isAmountFormula(amount));
+	let amountValue = $derived(evaluateAmount(amount));
 	let txDate = $state(seeded.txDate);
 	let comment = $state(seeded.comment);
 	let accountId = $state(seeded.accountId);
@@ -96,6 +99,18 @@
 		validationError = '';
 	}
 
+	/** Replace a typed formula with its result (on blur or Enter). */
+	function applyAmountFormula() {
+		if (amountIsFormula && amountValue !== null) amount = String(amountValue);
+	}
+
+	function onAmountKeydown(e: KeyboardEvent) {
+		if (e.key === 'Enter' && amountIsFormula) {
+			e.preventDefault();
+			applyAmountFormula();
+		}
+	}
+
 	function onCategoryChange() {
 		subcategoryId = '';
 	}
@@ -113,12 +128,17 @@
 		e.preventDefault();
 		validationError = '';
 
-		if (!(Number(amount) > 0)) {
+		if (amountValue === null && amount.trim()) {
+			validationError = 'Amount is not a valid number or formula.';
+			return;
+		}
+		if (!(amountValue !== null && amountValue > 0)) {
 			validationError = 'Amount must be greater than 0.';
 			return;
 		}
+		applyAmountFormula();
 
-		const base = { tx_date: txDate, amount: String(amount), comment };
+		const base = { tx_date: txDate, amount: String(amountValue), comment };
 
 		if (type === 'transfer') {
 			if (!sourceId || !destinationId) {
@@ -183,12 +203,26 @@
 			<label class={labelClass} for="tx-amount">Amount</label>
 			<input
 				id="tx-amount"
-				type="number"
-				step="0.01"
-				min="0"
+				type="text"
+				inputmode="decimal"
+				autocomplete="off"
+				placeholder="e.g. 12.50+7.30"
 				bind:value={amount}
+				onblur={applyAmountFormula}
+				onkeydown={onAmountKeydown}
+				aria-describedby={amountIsFormula ? 'tx-amount-preview' : undefined}
 				class={fieldClass}
 			/>
+			{#if amountIsFormula}
+				<p
+					id="tx-amount-preview"
+					class="mt-1 text-xs {amountValue === null
+						? 'text-red-600 dark:text-red-400'
+						: 'text-slate-500 dark:text-slate-400'}"
+				>
+					{amountValue === null ? 'Invalid formula' : `= ${amountValue.toFixed(2)}`}
+				</p>
+			{/if}
 		</div>
 		<div>
 			<label class={labelClass} for="tx-date">Date</label>
