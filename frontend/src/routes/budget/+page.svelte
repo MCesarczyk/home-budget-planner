@@ -52,6 +52,17 @@
 	);
 	let selectedId = $derived(selectedPlan?.id ?? null);
 	let latestPlan = $derived(plans[0] ?? null);
+	// Plans sorted oldest → newest, so the arrows step to the adjacent plan.
+	let chronological = $derived([...plans].sort((a, b) => a.month.localeCompare(b.month)));
+	let selectedIndex = $derived(
+		selectedPlan ? chronological.findIndex((p) => p.id === selectedPlan.id) : -1
+	);
+	let previousPlan = $derived(selectedIndex > 0 ? chronological[selectedIndex - 1] : null);
+	let nextPlan = $derived(
+		selectedIndex >= 0 && selectedIndex < chronological.length - 1
+			? chronological[selectedIndex + 1]
+			: null
+	);
 
 	$effect(() => {
 		if (!auth.loading && !auth.isAuthenticated) goto(resolve('/login'));
@@ -106,6 +117,13 @@
 		navigate(plan ? plan.month.slice(0, 7) : null);
 	}
 
+	function goToPlan(plan: BudgetPlanDetail | null) {
+		if (plan) navigate(plan.month.slice(0, 7));
+	}
+
+	const stepClass =
+		'rounded-md px-2 py-1.5 text-slate-600 enabled:hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-30 dark:text-slate-300 dark:enabled:hover:bg-slate-800';
+
 	function openNew() {
 		editingPlan = null;
 		modalOpen = true;
@@ -138,6 +156,16 @@
 			<h1 class="text-lg font-semibold text-slate-900 dark:text-slate-100">Budget plan</h1>
 			<div class="flex items-center gap-2">
 				{#if plans.length > 0}
+					<button
+						type="button"
+						aria-label="Previous plan"
+						title={previousPlan ? fmtMonth(previousPlan.month) : 'No earlier plan'}
+						onclick={() => goToPlan(previousPlan)}
+						disabled={!previousPlan}
+						class={stepClass}
+					>
+						‹
+					</button>
 					<select
 						aria-label="Budget month"
 						value={selectedId ?? ''}
@@ -148,6 +176,16 @@
 							<option value={plan.id}>{fmtMonth(plan.month)}</option>
 						{/each}
 					</select>
+					<button
+						type="button"
+						aria-label="Next plan"
+						title={nextPlan ? fmtMonth(nextPlan.month) : 'No later plan'}
+						onclick={() => goToPlan(nextPlan)}
+						disabled={!nextPlan}
+						class={stepClass}
+					>
+						›
+					</button>
 					<button
 						type="button"
 						onclick={openEdit}

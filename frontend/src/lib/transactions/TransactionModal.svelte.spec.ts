@@ -57,7 +57,7 @@ describe('TransactionModal', () => {
 		render(TransactionModal, { open: true, onclose, onsaved });
 
 		await expect.element(page.getByRole('option', { name: 'Checking' })).toBeInTheDocument();
-		await page.getByRole('spinbutton', { name: 'Amount' }).fill('12.50');
+		await page.getByRole('textbox', { name: 'Amount' }).fill('12.50');
 		await page.getByRole('combobox', { name: 'Account', exact: true }).selectOptions('1');
 		await page.getByRole('combobox', { name: 'Category', exact: true }).selectOptions('1');
 		await page.getByRole('combobox', { name: 'Subcategory' }).selectOptions('10');
@@ -82,7 +82,7 @@ describe('TransactionModal', () => {
 		render(TransactionModal, { open: true, transaction: existing, onclose: vi.fn(), onsaved });
 
 		await expect.element(page.getByText('Edit transaction')).toBeInTheDocument();
-		await page.getByRole('spinbutton', { name: 'Amount' }).fill('20');
+		await page.getByRole('textbox', { name: 'Amount' }).fill('20');
 		await page.getByRole('button', { name: 'Save' }).click();
 
 		await vi.waitFor(() =>

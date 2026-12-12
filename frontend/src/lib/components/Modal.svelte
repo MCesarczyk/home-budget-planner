@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { scrollFade } from '$lib/actions/scrollFade';
 	import type { Snippet } from 'svelte';
 
 	let {
@@ -48,7 +49,7 @@
 					✕
 				</button>
 			</div>
-			<div class="flex-1 scrollbar-thin overflow-y-auto p-4">
+			<div use:scrollFade class="flex-1 scrollbar-thin overflow-y-auto p-4">
 				{@render children()}
 			</div>
 		</div>

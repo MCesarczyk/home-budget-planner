@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { scrollFade } from '$lib/actions/scrollFade';
 	import { currentMonth, shiftMonth } from '$lib/transactions/helpers';
 	import type { Category, Subcategory } from '$lib/transactions/types';
 	import type { BudgetPlanDetail, BudgetPlanInput } from './types';
@@ -248,11 +249,11 @@
 		{#if groups.length === 0}
 			<p class="py-2 text-xs text-slate-400 dark:text-slate-500">No categories available.</p>
 		{:else}
-			<div
-				class="scrollbar-thin overflow-y-auto rounded-md ring-1 ring-slate-200 dark:ring-slate-800"
-			>
-				{@render kindSection('Income', incomeGroups)}
-				{@render kindSection('Expenses', expenseGroups)}
+			<div class="flex min-h-0 flex-col rounded-md ring-1 ring-slate-200 dark:ring-slate-800">
+				<div use:scrollFade class="min-h-0 flex-1 scrollbar-thin overflow-y-auto">
+					{@render kindSection('Income', incomeGroups)}
+					{@render kindSection('Expenses', expenseGroups)}
+				</div>
 			</div>
 		{/if}
 	</div>

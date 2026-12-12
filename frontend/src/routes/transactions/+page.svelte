@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { scrollFade } from '$lib/actions/scrollFade';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -35,7 +36,6 @@
 		{ value: 'transfer', label: 'Transfers' }
 	];
 	let txType = $derived(TYPES.find((t) => t.value === params.get('type'))?.value);
-	let categoryId = $derived(params.get('category') ?? '');
 	let subcategoryId = $derived(params.get('subcategory') ?? '');
 	let pageNum = $derived(Math.max(1, Number(params.get('page')) || 1));
 
@@ -46,6 +46,12 @@
 
 	let categories = $state<Category[]>([]);
 	let subcategories = $state<Subcategory[]>([]);
+	// A subcategory implies its category, so fill the category in when a link
+	// (e.g. from Spending) carries only the subcategory.
+	let categoryId = $derived(
+		params.get('category') ??
+			String(subcategories.find((s) => String(s.id) === subcategoryId)?.category ?? '')
+	);
 
 	let modalOpen = $state(false);
 	let editing = $state<Transaction | null>(null);
@@ -165,7 +171,9 @@
 		navigate({ category: (e.currentTarget as HTMLSelectElement).value || null, subcategory: null });
 	}
 	function onSubcategoryChange(e: Event) {
-		navigate({ subcategory: (e.currentTarget as HTMLSelectElement).value || null });
+		const value = (e.currentTarget as HTMLSelectElement).value;
+		const sub = subcategories.find((s) => String(s.id) === value);
+		navigate({ subcategory: value || null, ...(sub ? { category: String(sub.category) } : {}) });
 	}
 	let hasFilters = $derived(!!(txType || categoryId || subcategoryId));
 	function resetFilters() {
@@ -352,7 +360,10 @@
 							{/each}
 						</ul>
 					{:else}
-						<div class="max-h-[calc(100vh-13rem)] scrollbar-thin overflow-y-auto">
+						<div
+							use:scrollFade={{ header: 'thead' }}
+							class="max-h-[calc(100vh-13rem)] scrollbar-thin overflow-y-auto"
+						>
 							<table class="w-full text-left text-sm">
 								<thead
 									class="sticky top-0 border-b border-slate-200 bg-white text-xs tracking-wide text-slate-500 uppercase dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400"
