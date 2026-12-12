@@ -337,6 +337,31 @@ describe('transactions page', () => {
 		);
 	});
 
+	it('sets the category when a subcategory is chosen', async () => {
+		fetchTransactions.mockResolvedValue(envelope([]));
+		render(Page);
+
+		await expect.element(page.getByText('No transactions this month.')).toBeInTheDocument();
+		await page.getByRole('combobox', { name: 'Subcategory' }).selectOptions('10');
+
+		await expect
+			.element(page.getByRole('combobox', { name: 'Category', exact: true }))
+			.toHaveValue('1');
+		const { page: navPage } = await import('./nav.mock.svelte');
+		await vi.waitFor(() => expect(navPage.url.searchParams.get('category')).toBe('1'));
+	});
+
+	it('infers the category from a subcategory-only link', async () => {
+		fetchTransactions.mockResolvedValue(envelope([]));
+		setUrl('/transactions?subcategory=10');
+		render(Page);
+
+		await expect
+			.element(page.getByRole('combobox', { name: 'Category', exact: true }))
+			.toHaveValue('1');
+		await expect.element(page.getByRole('combobox', { name: 'Subcategory' })).toHaveValue('10');
+	});
+
 	it('reads its filters from the URL on load (deep link)', async () => {
 		fetchTransactions.mockResolvedValue(envelope([]));
 		setUrl('/transactions?month=2023-12&category=1');

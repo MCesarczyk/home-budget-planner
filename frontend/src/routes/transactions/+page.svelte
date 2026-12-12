@@ -35,7 +35,6 @@
 		{ value: 'transfer', label: 'Transfers' }
 	];
 	let txType = $derived(TYPES.find((t) => t.value === params.get('type'))?.value);
-	let categoryId = $derived(params.get('category') ?? '');
 	let subcategoryId = $derived(params.get('subcategory') ?? '');
 	let pageNum = $derived(Math.max(1, Number(params.get('page')) || 1));
 
@@ -46,6 +45,12 @@
 
 	let categories = $state<Category[]>([]);
 	let subcategories = $state<Subcategory[]>([]);
+	// A subcategory implies its category, so fill the category in when a link
+	// (e.g. from Spending) carries only the subcategory.
+	let categoryId = $derived(
+		params.get('category') ??
+			String(subcategories.find((s) => String(s.id) === subcategoryId)?.category ?? '')
+	);
 
 	let modalOpen = $state(false);
 	let editing = $state<Transaction | null>(null);
@@ -165,7 +170,9 @@
 		navigate({ category: (e.currentTarget as HTMLSelectElement).value || null, subcategory: null });
 	}
 	function onSubcategoryChange(e: Event) {
-		navigate({ subcategory: (e.currentTarget as HTMLSelectElement).value || null });
+		const value = (e.currentTarget as HTMLSelectElement).value;
+		const sub = subcategories.find((s) => String(s.id) === value);
+		navigate({ subcategory: value || null, ...(sub ? { category: String(sub.category) } : {}) });
 	}
 	let hasFilters = $derived(!!(txType || categoryId || subcategoryId));
 	function resetFilters() {
