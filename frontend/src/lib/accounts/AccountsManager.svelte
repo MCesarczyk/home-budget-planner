@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { scrollFade } from '$lib/actions/scrollFade';
 	import { ApiError } from '$lib/api/client';
 	import { fetchAccounts } from './api';
 	import type { Account } from './types';
@@ -82,6 +83,7 @@
 		<p class="p-8 text-center text-sm text-slate-500 dark:text-slate-400">No accounts yet.</p>
 	{:else}
 		<ul
+			use:scrollFade
 			class="min-h-0 flex-1 scrollbar-thin divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800"
 		>
 			{#each accounts as account (account.id)}

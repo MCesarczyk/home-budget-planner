@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { scrollFade } from '$lib/actions/scrollFade';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -359,7 +360,10 @@
 							{/each}
 						</ul>
 					{:else}
-						<div class="max-h-[calc(100vh-13rem)] scrollbar-thin overflow-y-auto">
+						<div
+							use:scrollFade={{ header: 'thead' }}
+							class="max-h-[calc(100vh-13rem)] scrollbar-thin overflow-y-auto"
+						>
 							<table class="w-full text-left text-sm">
 								<thead
 									class="sticky top-0 border-b border-slate-200 bg-white text-xs tracking-wide text-slate-500 uppercase dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400"
