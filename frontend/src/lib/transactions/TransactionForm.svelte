@@ -73,6 +73,17 @@
 	);
 
 	function setType(next: TransactionType) {
+		// Carry the chosen account across types: an expense's account is a
+		// transfer's source, an income's account is a transfer's destination.
+		if (next === 'transfer' && type !== 'transfer') {
+			if (accountId) {
+				if (type === 'expense') sourceId = accountId;
+				else destinationId = accountId;
+			}
+		} else if (type === 'transfer' && next !== 'transfer') {
+			const carried = next === 'expense' ? sourceId : destinationId;
+			if (carried) accountId = carried;
+		}
 		type = next;
 		// Keep the chosen category/subcategory when it is still valid for the new
 		// type (expense ↔ transfer share expense categories); clear it otherwise.

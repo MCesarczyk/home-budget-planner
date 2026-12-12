@@ -150,6 +150,43 @@ describe('TransactionForm', () => {
 			.toHaveValue('');
 	});
 
+	it('carries the expense account to the transfer source and back', async () => {
+		setup();
+
+		await page.getByRole('combobox', { name: 'Account', exact: true }).selectOptions('2');
+		await page.getByRole('button', { name: 'Transfer' }).click();
+		await expect
+			.element(page.getByRole('combobox', { name: 'From account', exact: true }))
+			.toHaveValue('2');
+
+		await page.getByRole('combobox', { name: 'From account', exact: true }).selectOptions('1');
+		await page.getByRole('button', { name: 'Expense' }).click();
+		await expect
+			.element(page.getByRole('combobox', { name: 'Account', exact: true }))
+			.toHaveValue('1');
+	});
+
+	it('carries the income account to the transfer destination', async () => {
+		setup();
+
+		await page.getByRole('button', { name: 'Income' }).click();
+		await page.getByRole('combobox', { name: 'Account', exact: true }).selectOptions('2');
+		await page.getByRole('button', { name: 'Transfer' }).click();
+		await expect
+			.element(page.getByRole('combobox', { name: 'To account', exact: true }))
+			.toHaveValue('2');
+	});
+
+	it('keeps the account when switching expense to income', async () => {
+		setup();
+
+		await page.getByRole('combobox', { name: 'Account', exact: true }).selectOptions('2');
+		await page.getByRole('button', { name: 'Income' }).click();
+		await expect
+			.element(page.getByRole('combobox', { name: 'Account', exact: true }))
+			.toHaveValue('2');
+	});
+
 	it('requires a positive amount', async () => {
 		const { onsubmit } = setup();
 
