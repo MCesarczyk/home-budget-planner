@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import WishlistSchedule from './WishlistSchedule.svelte';
 import { makeReport } from './fixtures';
 
@@ -12,12 +12,91 @@ describe('WishlistSchedule', () => {
 		await expect.element(page.getByText('Dec 2026')).toBeInTheDocument();
 		await expect.element(page.getByText('now')).toBeInTheDocument();
 		await expect.element(page.getByText('= 1800.00')).toBeInTheDocument();
-		expect(page.getByTestId('schedule-row').elements()).toHaveLength(2);
+		expect(page.getByTestId('schedule-row').elements()).toHaveLength(4);
 	});
 
 	it('highlights a negative closing balance', async () => {
 		render(WishlistSchedule, { report: makeReport(), loading: false, error: '' });
 		await expect.element(page.getByText('= -9058.33')).toHaveClass(/text-red-600/);
+	});
+
+	it('tags where each planned deposit comes from', async () => {
+		render(WishlistSchedule, { report: makeReport(), loading: false, error: '' });
+
+		await expect.element(page.getByText('budget', { exact: true })).toBeInTheDocument();
+		await expect.element(page.getByText('manual', { exact: true })).toBeInTheDocument();
+		await expect.element(page.getByText('not planned')).toHaveClass(/text-amber-700/);
+		await expect
+			.element(page.getByTitle('Deposit from the budget plan for Oct 2026'))
+			.toHaveTextContent('+1141.67');
+	});
+
+	it('lets only manual and unplanned months be edited', async () => {
+		render(WishlistSchedule, {
+			report: makeReport(),
+			loading: false,
+			error: '',
+			ondeposit: vi.fn()
+		});
+
+		await expect
+			.element(page.getByRole('button', { name: 'Edit deposit for Jan 2027' }))
+			.toBeInTheDocument();
+		await expect
+			.element(page.getByRole('button', { name: 'Edit deposit for Feb 2027' }))
+			.toBeInTheDocument();
+		await expect
+			.element(page.getByRole('button', { name: 'Edit deposit for Dec 2026' }))
+			.not.toBeInTheDocument();
+		await expect
+			.element(page.getByRole('button', { name: 'Edit deposit for Nov 2026' }))
+			.not.toBeInTheDocument();
+	});
+
+	it('is read-only without an ondeposit handler', async () => {
+		render(WishlistSchedule, { report: makeReport(), loading: false, error: '' });
+		await expect.element(page.getByText('Dec 2026')).toBeInTheDocument();
+		expect(page.getByRole('button').elements()).toHaveLength(0);
+	});
+
+	it('saves a formula as the manual deposit', async () => {
+		const ondeposit = vi.fn().mockResolvedValue(undefined);
+		render(WishlistSchedule, { report: makeReport(), loading: false, error: '', ondeposit });
+
+		await page.getByRole('button', { name: 'Edit deposit for Jan 2027' }).click();
+		const input = page.getByRole('textbox', { name: 'Deposit for Jan 2027' });
+		await expect.element(input).toHaveValue('200');
+		await input.fill('120+30');
+		await userEvent.keyboard('{Enter}');
+
+		expect(ondeposit).toHaveBeenCalledWith('2027-01', '150.00');
+		await expect.element(input).not.toBeInTheDocument();
+	});
+
+	it('rejects an invalid amount and cancels with Escape', async () => {
+		const ondeposit = vi.fn();
+		render(WishlistSchedule, { report: makeReport(), loading: false, error: '', ondeposit });
+
+		await page.getByRole('button', { name: 'Edit deposit for Feb 2027' }).click();
+		const input = page.getByRole('textbox', { name: 'Deposit for Feb 2027' });
+		await input.fill('12+');
+		await userEvent.keyboard('{Enter}');
+		await expect.element(input).toHaveAttribute('aria-invalid', 'true');
+
+		await userEvent.keyboard('{Escape}');
+		await expect.element(input).not.toBeInTheDocument();
+		expect(ondeposit).not.toHaveBeenCalled();
+	});
+
+	it('clears a manual deposit when emptied', async () => {
+		const ondeposit = vi.fn().mockResolvedValue(undefined);
+		render(WishlistSchedule, { report: makeReport(), loading: false, error: '', ondeposit });
+
+		await page.getByRole('button', { name: 'Edit deposit for Jan 2027' }).click();
+		await page.getByRole('textbox', { name: 'Deposit for Jan 2027' }).fill('');
+		await userEvent.keyboard('{Enter}');
+
+		expect(ondeposit).toHaveBeenCalledWith('2027-01', null);
 	});
 
 	it('shows loading and error states', async () => {

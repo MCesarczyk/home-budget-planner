@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as client from '../api/client';
 import {
+	clearWishlistDeposit,
 	createWishlistItem,
 	deleteWishlistItem,
 	fetchWishlistReport,
 	fetchWishlistSettings,
+	setWishlistDeposit,
+	setWishlistDepositSubcategory,
 	setWishlistPurpose,
 	updateWishlistItem
 } from './api';
@@ -49,6 +52,32 @@ describe('wishlist api', () => {
 		expect(JSON.parse((apiJson.mock.calls[1][1] as RequestInit).body as string)).toEqual({
 			purpose: null
 		});
+	});
+
+	it('setWishlistDepositSubcategory PATCHes the budget line', async () => {
+		apiJson.mockResolvedValueOnce({});
+		await setWishlistDepositSubcategory(50);
+		const [path, opts] = apiJson.mock.calls[0];
+		expect(path).toBe('/wishlist/');
+		expect((opts as RequestInit).method).toBe('PATCH');
+		expect(JSON.parse((opts as RequestInit).body as string)).toEqual({ deposit_subcategory: 50 });
+	});
+
+	it('setWishlistDeposit PUTs the amount for a month', async () => {
+		apiJson.mockResolvedValueOnce({});
+		await setWishlistDeposit('2027-03', '150.00');
+		const [path, opts] = apiJson.mock.calls[0];
+		expect(path).toBe('/wishlist/deposits/2027-03/');
+		expect((opts as RequestInit).method).toBe('PUT');
+		expect(JSON.parse((opts as RequestInit).body as string)).toEqual({ amount: '150.00' });
+	});
+
+	it('clearWishlistDeposit DELETEs the month', async () => {
+		apiJson.mockResolvedValueOnce(undefined);
+		await clearWishlistDeposit('2027-03');
+		const [path, opts] = apiJson.mock.calls[0];
+		expect(path).toBe('/wishlist/deposits/2027-03/');
+		expect((opts as RequestInit).method).toBe('DELETE');
 	});
 
 	it('createWishlistItem POSTs the payload', async () => {

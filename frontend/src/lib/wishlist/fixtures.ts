@@ -1,16 +1,24 @@
-import type { WishlistReport } from './types';
+import type { DepositSource, WishlistMonth, WishlistReport } from './types';
 
-function month(m: string, opening: string, closing: string, actual = false) {
+function month(
+	m: string,
+	opening: string,
+	closing: string,
+	source: DepositSource = 'budget'
+): WishlistMonth {
+	const deposit = { actual: '300.00', budget: '1141.67', manual: '200.00', none: '0.00' }[source];
 	return {
 		month: m,
 		opening,
-		deposit: actual ? '300.00' : '1308.33',
+		deposit,
 		withdrawn: '0.00',
 		need: '0.00',
 		want: '0.00',
 		outflow: '0.00',
 		closing,
-		is_actual: actual
+		is_actual: source === 'actual',
+		deposit_source: source,
+		deposit_plan_month: source === 'budget' ? '2026-10-01' : null
 	};
 }
 
@@ -26,8 +34,10 @@ export function makeReport(overrides: Partial<WishlistReport> = {}): WishlistRep
 		totals: { need: '12000.00', want: '1700.00', total: '13700.00' },
 		monthly_average: { need: '1000.00', want: '141.67', total: '1141.67' },
 		months: [
-			month('2026-11-01', '1500.00', '1800.00', true),
-			{ ...month('2026-12-01', '1800.00', '-9058.33'), need: '12000.00', outflow: '12000.00' }
+			month('2026-11-01', '1500.00', '1800.00', 'actual'),
+			{ ...month('2026-12-01', '1800.00', '-9058.33'), need: '12000.00', outflow: '12000.00' },
+			month('2027-01-01', '-9058.33', '-8858.33', 'manual'),
+			month('2027-02-01', '-8858.33', '-8858.33', 'none')
 		],
 		items: [
 			{

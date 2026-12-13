@@ -21,7 +21,12 @@ export interface WishlistItemInput {
 
 export interface WishlistSettings {
 	purpose: { id: number; name: string; account_ids: number[] } | null;
+	// The budget line (an expense subcategory) that plans monthly deposits.
+	deposit_subcategory: { id: number; name: string; category: { id: number; name: string } } | null;
 }
+
+// Where a schedule month's deposit comes from.
+export type DepositSource = 'actual' | 'budget' | 'manual' | 'none';
 
 export interface WishlistAmounts {
 	need: string;
@@ -39,6 +44,8 @@ export interface WishlistMonth {
 	outflow: string;
 	closing: string;
 	is_actual: boolean;
+	deposit_source: DepositSource;
+	deposit_plan_month: string | null; // the budget plan used, when source is "budget"
 }
 
 export interface WishlistReportItem extends WishlistItem {

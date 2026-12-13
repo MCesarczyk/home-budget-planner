@@ -6,7 +6,7 @@ from rest_framework.test import APITestCase
 from transactions.models import Category, Subcategory, Transaction
 from wallets.models import Account, Purpose
 
-from .models import Wishlist, WishlistItem
+from .models import Wishlist, WishlistDeposit, WishlistItem
 
 
 class WishlistSettingsTests(APITestCase):
@@ -21,7 +21,7 @@ class WishlistSettingsTests(APITestCase):
     def test_get_without_purpose(self):
         resp = self.client.get(reverse("wishlist"))
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
-        self.assertEqual(resp.data, {"purpose": None})
+        self.assertEqual(resp.data, {"purpose": None, "deposit_subcategory": None})
 
     def test_patch_sets_and_clears_purpose(self):
         resp = self.client.patch(
@@ -48,6 +48,78 @@ class WishlistSettingsTests(APITestCase):
         wl.save()
         resp = self.client.delete(reverse("purpose-detail", args=[self.fund.id]))
         self.assertEqual(resp.status_code, status.HTTP_409_CONFLICT)
+
+    def test_patch_sets_and_clears_deposit_subcategory(self):
+        savings = Category.objects.create(name="Savings", kind=Category.Kind.EXPENSE)
+        line = Subcategory.objects.create(category=savings, name="Wishlist")
+        resp = self.client.patch(
+            reverse("wishlist"), {"deposit_subcategory": line.id}, format="json"
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            resp.data["deposit_subcategory"],
+            {
+                "id": line.id,
+                "name": "Wishlist",
+                "category": {"id": savings.id, "name": "Savings"},
+            },
+        )
+        # Setting the line leaves the purpose alone.
+        self.assertIsNone(resp.data["purpose"])
+
+        resp = self.client.patch(
+            reverse("wishlist"), {"deposit_subcategory": None}, format="json"
+        )
+        self.assertIsNone(resp.data["deposit_subcategory"])
+
+    def test_income_deposit_subcategory_rejected(self):
+        salary = Category.objects.create(name="Salary", kind=Category.Kind.INCOME)
+        line = Subcategory.objects.create(category=salary, name="Job")
+        resp = self.client.patch(
+            reverse("wishlist"), {"deposit_subcategory": line.id}, format="json"
+        )
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("deposit_subcategory", resp.data)
+
+
+class WishlistDepositTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user(username="t", password="pw")
+
+    def setUp(self):
+        self.client.force_authenticate(self.user)
+
+    def _url(self, month):
+        return reverse("wishlist-deposit", args=[month])
+
+    def test_put_creates_then_updates(self):
+        resp = self.client.put(
+            self._url("2027-03"), {"amount": "250.00"}, format="json"
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp.data, {"month": "2027-03-01", "amount": "250.00"})
+
+        resp = self.client.put(self._url("2027-03"), {"amount": "0"}, format="json")
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(WishlistDeposit.objects.count(), 1)
+        self.assertEqual(WishlistDeposit.objects.get().amount, 0)
+
+    def test_negative_amount_rejected(self):
+        resp = self.client.put(self._url("2027-03"), {"amount": "-1"}, format="json")
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_bad_month_rejected(self):
+        resp = self.client.put(self._url("march"), {"amount": "10"}, format="json")
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_delete(self):
+        WishlistDeposit.objects.create(month="2027-03-01", amount="10")
+        resp = self.client.delete(self._url("2027-03"))
+        self.assertEqual(resp.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(WishlistDeposit.objects.exists())
+        resp = self.client.delete(self._url("2027-03"))
+        self.assertEqual(resp.status_code, status.HTTP_404_NOT_FOUND)
 
 
 class WishlistItemTests(APITestCase):

@@ -10,13 +10,14 @@ from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from budgets.models import BudgetItem, BudgetPlan
 from transactions.aggregation import (
     net_worth_flow_predicates,
     off_budget_account_ids,
 )
 from transactions.models import Transaction
 from wallets.models import Account, Purpose
-from wishlist.models import Wishlist, WishlistItem
+from wishlist.models import Wishlist, WishlistDeposit, WishlistItem
 
 from .serializers import (
     CashflowReportSerializer,
@@ -385,12 +386,19 @@ class WishlistReportView(APIView):
     The current month is actual: opening = the funding purpose's balance at the
     start of the month, deposit / withdrawn = real money moved into / out of its
     accounts this month (transfers between its own accounts ignored). Later
-    months are planned: deposit = the monthly average of all items (total / 12),
-    outflow = what is still to be paid for open items (estimate − linked
+    months are planned. Their deposit comes from, in order:
+      1. "budget": the planned amount of the wishlist's deposit subcategory in
+         the budget plan in effect for that month (the latest plan dated in or
+         before it, as on the Budget page);
+      2. "manual": a WishlistDeposit entered for that month;
+      3. "none": nothing planned, so 0.
+    Outflow = what is still to be paid for open items (estimate − linked
     payments). Unbought items from past months are overdue and roll into the
     current month. Payments already made are in the actuals (balance /
     withdrawn), so only the remainder is planned — nothing is counted twice.
-    Totals use each wish's effective cost: the real paid price once done."""
+    Totals use each wish's effective cost: the real paid price once done;
+    monthly_average (totals / 12) is a reference for what to set aside, not an
+    input to the schedule."""
 
     @extend_schema(responses=WishlistReportSerializer)
     def get(self, request):
@@ -398,7 +406,8 @@ class WishlistReportView(APIView):
         m1 = _add_months(m0, 1)
         end = _add_months(m0, 12)  # exclusive
 
-        purpose = Wishlist.load().purpose
+        wishlist = Wishlist.load()
+        purpose = wishlist.purpose
         acc_ids = (
             list(Account.objects.filter(purpose=purpose).values_list("id", flat=True))
             if purpose
@@ -467,13 +476,18 @@ class WishlistReportView(APIView):
         totals["total"] = totals["need"] + totals["want"]
         average = {k: (v / 12).quantize(CENT) for k, v in totals.items()}
 
+        planned_deposits = self._planned_deposits(wishlist, m1, end)
+
         months = []
         balance = opening
         for i in range(12):
             month = _add_months(m0, i)
             due = planned.get(month, {"need": ZERO, "want": ZERO})
             is_actual = i == 0
-            month_deposit = deposit if is_actual else average["total"]
+            if is_actual:
+                month_deposit, source, plan_month = deposit, "actual", None
+            else:
+                month_deposit, source, plan_month = planned_deposits[month]
             outflow = due["need"] + due["want"] + (withdrawn if is_actual else ZERO)
             closing = balance + month_deposit - outflow
             months.append(
@@ -487,6 +501,8 @@ class WishlistReportView(APIView):
                     "outflow": outflow,
                     "closing": closing,
                     "is_actual": is_actual,
+                    "deposit_source": source,
+                    "deposit_plan_month": plan_month,
                 }
             )
             balance = closing
@@ -509,3 +525,46 @@ class WishlistReportView(APIView):
             "overdue_count": sum(1 for r in item_rows if r["is_overdue"]),
         }
         return Response(WishlistReportSerializer(data).data)
+
+    @staticmethod
+    def _planned_deposits(wishlist, start, end):
+        """month -> (deposit, source, plan month) for the planned months in
+        [start, end). See the class docstring for the precedence."""
+        line = wishlist.deposit_subcategory_id
+        # Plans dated before `end`, oldest first, each with its amount for the
+        # deposit line (None when the plan has no such item).
+        plans = []
+        if line:
+            amounts = dict(
+                BudgetItem.objects.filter(
+                    budget_plan__month__lt=end, subcategory_id=line
+                ).values_list("budget_plan__month", "amount")
+            )
+            plans = [
+                (month, amounts.get(month))
+                for month in BudgetPlan.objects.filter(month__lt=end)
+                .order_by("month")
+                .values_list("month", flat=True)
+            ]
+        manual = dict(
+            WishlistDeposit.objects.filter(month__gte=start, month__lt=end).values_list(
+                "month", "amount"
+            )
+        )
+
+        result = {}
+        month = start
+        while month < end:
+            in_effect = None
+            for plan_month, amount in plans:
+                if plan_month > month:
+                    break
+                in_effect = (plan_month, amount)
+            if in_effect and in_effect[1] is not None:
+                result[month] = (in_effect[1], "budget", in_effect[0])
+            elif month in manual:
+                result[month] = (manual[month], "manual", None)
+            else:
+                result[month] = (ZERO, "none", None)
+            month = _add_months(month, 1)
+        return result

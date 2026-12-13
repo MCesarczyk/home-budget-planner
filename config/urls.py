@@ -32,7 +32,7 @@ from transactions.views import (
     TransactionViewSet,
 )
 from wallets.views import AccountViewSet, PurposeViewSet
-from wishlist.views import WishlistItemViewSet, WishlistView
+from wishlist.views import WishlistDepositView, WishlistItemViewSet, WishlistView
 
 router = DefaultRouter()
 router.register("purposes", PurposeViewSet)
@@ -50,6 +50,11 @@ v1_patterns = [
     path("auth/", include("authn.urls")),
     path("reports/", include("reports.urls")),
     path("wishlist/", WishlistView.as_view(), name="wishlist"),
+    path(
+        "wishlist/deposits/<str:month>/",
+        WishlistDepositView.as_view(),
+        name="wishlist-deposit",
+    ),
     # OpenAPI schema + interactive docs (describe this version).
     path("schema/", SpectacularAPIView.as_view(), name="schema"),
     path("docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),

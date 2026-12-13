@@ -18,6 +18,16 @@ class Wishlist(models.Model):
         null=True,
         blank=True,
     )
+    # The budget line (an expense subcategory) whose planned amount is the
+    # month's deposit into the fund. SET_NULL: deleting the subcategory just
+    # unplans the deposits rather than blocking the delete.
+    deposit_subcategory = models.ForeignKey(
+        "transactions.Subcategory",
+        on_delete=models.SET_NULL,
+        related_name="+",
+        null=True,
+        blank=True,
+    )
 
     def __str__(self):
         return f"Wishlist (funded by {self.purpose or '—'})"
@@ -61,3 +71,24 @@ class WishlistItem(models.Model):
 
     def __str__(self):
         return f"{str(self.month)[:7]} {self.name} {self.amount}"
+
+
+class WishlistDeposit(models.Model):
+    """A manually planned deposit into the wishlist fund for one month, used
+    when the budget plans nothing for it. Month-grained (first day). Zero is
+    allowed: "nothing this month" differs from "not planned"."""
+
+    month = models.DateField(unique=True)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+
+    class Meta:
+        ordering = ["month"]
+        constraints = [
+            models.CheckConstraint(
+                name="wishlist_deposit_amount_non_negative",
+                condition=Q(amount__gte=0),
+            ),
+        ]
+
+    def __str__(self):
+        return f"{str(self.month)[:7]} deposit {self.amount}"

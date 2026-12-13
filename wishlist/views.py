@@ -1,12 +1,14 @@
 from django.utils.dateparse import parse_date
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
-from rest_framework import viewsets
+from rest_framework import status, viewsets
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import Wishlist, WishlistItem
+from .models import Wishlist, WishlistDeposit, WishlistItem
 from .serializers import (
+    WishlistDepositSerializer,
     WishlistItemSerializer,
     WishlistReadSerializer,
     WishlistWriteSerializer,
@@ -37,6 +39,36 @@ class WishlistView(APIView):
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response(serializer.data)
+
+
+@extend_schema(tags=["wishlist"])
+class WishlistDepositView(APIView):
+    """The manually planned deposit for one month (`YYYY-MM`). Used by the fund
+    schedule only when the budget plans nothing for that month."""
+
+    def _month(self, raw):
+        month = _parse_month(raw)
+        if month is None:
+            raise ValidationError({"month": ["Use YYYY-MM."]})
+        return month
+
+    @extend_schema(
+        request=WishlistDepositSerializer, responses=WishlistDepositSerializer
+    )
+    def put(self, request, month):
+        month = self._month(month)
+        instance = WishlistDeposit.objects.filter(month=month).first()
+        serializer = WishlistDepositSerializer(instance, data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save(month=month)
+        return Response(serializer.data)
+
+    @extend_schema(responses={204: None})
+    def delete(self, request, month):
+        deleted, _ = WishlistDeposit.objects.filter(month=self._month(month)).delete()
+        if not deleted:
+            raise NotFound("No manual deposit for this month.")
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 _MONTH_PARAMS = [

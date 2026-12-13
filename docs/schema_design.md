@@ -546,20 +546,22 @@ joins the plan to the **actual transactions in its month**:
 # v5: Wishlist (irregular expenses fund)
 
 Status: **implemented.** New `wishlist` app (`Wishlist`, `WishlistItem`).
-- `GET/PATCH /api/v1/wishlist/` chooses the funding purpose.
+- `GET/PATCH /api/v1/wishlist/` chooses the funding purpose and the deposit budget line.
 - `/api/v1/wishlist-items/` is CRUD for the items.
+- `PUT/DELETE /api/v1/wishlist/deposits/<YYYY-MM>/` sets a month's manual deposit.
 - `GET /api/v1/reports/wishlist/` returns the fund schedule.
 
 v5 brings the "irregular expenses fund" spreadsheet into the app. It is a list of
 small, dated goals spread over a year (a vet visit, a gadget, a course). Each one is
-a *need* or a *want*. They are paid out of one savings pot that receives a steady
-monthly deposit: the year's total divided by 12.
+a *need* or a *want*. They are paid out of one savings pot. The spreadsheet assumed a steady
+monthly deposit of the year's total divided by 12; the app instead takes each month's
+deposit from the budget, or from an amount entered for that month.
 
 ## The core insight
 
 A purpose already models "money set aside in specific accounts". The wishlist does
 not need its own money container. It **borrows one purpose's accounts** for its
-balance and adds a *plan* on top: dated outflows plus an even monthly deposit.
+balance and adds a *plan* on top: dated outflows plus planned monthly deposits.
 
 The link points from the wishlist to the purpose (a singleton settings row), not
 from the purpose to the wishlist. That leaves `wallets` unaware of the feature.
@@ -573,10 +575,18 @@ the same month grain and "now" anchor as budget plans (`current/progress`).
 ```mermaid
 erDiagram
     purposes ||--o| wishlist : "funds"
+    subcategories ||--o| wishlist : "plans deposits"
 
     wishlist {
         int  id PK "always 1 (singleton)"
         int  purpose_id FK "nullable, PROTECT"
+        int  deposit_subcategory_id FK "nullable, SET_NULL"
+    }
+
+    wishlist_deposits {
+        int      id PK
+        date     month UK "first day of the month"
+        numeric  amount "NUMERIC(12,2), >= 0"
     }
 
     wishlist_items {
@@ -592,6 +602,10 @@ erDiagram
 
 - `wishlist.purpose_id` → purposes, `ON DELETE PROTECT`. The funding purpose cannot be
   deleted while it is in use (409).
+- `wishlist.deposit_subcategory_id` → subcategories, `ON DELETE SET_NULL`. It marks the
+  budget line (an expense subcategory) that plans deposits into the fund.
+- `wishlist_deposits` holds manual per-month deposits for months the budget doesn't
+  cover. `amount >= 0` (DB check); 0 means "nothing this month".
 - `wishlist_items` stand alone. They are not tied to transactions. Marking an item as
   bought is a manual flag. The real spending is whatever leaves the purpose's
   accounts.
@@ -608,14 +622,17 @@ erDiagram
 
 The window is M0 (the current month) to M0+11.
 - **Totals** = need / want / total of items in the window, plus overdue items (see
-  below). The **monthly average** (total / 12) is the planned deposit.
+  below). The **monthly average** (total / 12) is shown as a reference for how much to
+  set aside; it is not the planned deposit.
 - **M0 is actual:**
   - opening = the purpose's balance before M0. This uses `account_balances(before=…)`.
   - deposit / withdrawn = this month's transactions into / out of the purpose's
     accounts. Moves between those accounts are ignored.
 - **M1–M11 are planned:**
   - opening = the previous closing.
-  - deposit = the monthly average.
+  - deposit = the deposit line's amount in the budget plan in effect (the latest plan
+    dated in or before the month); otherwise the month's manual deposit; otherwise 0,
+    flagged "not planned".
   - outflow = unbought items due that month.
 - **Bought items** are excluded from planned outflow, so they are never counted twice.
   Their cost shows up in actual `withdrawn` once the money leaves the account.

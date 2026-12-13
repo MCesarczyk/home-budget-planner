@@ -164,6 +164,13 @@ class WishlistMonthSerializer(serializers.Serializer):
     closing = serializers.DecimalField(**_MONEY)
     # True for the current month (actuals), false for planned months.
     is_actual = serializers.BooleanField()
+    # Where the deposit comes from: "actual" (current month), "budget" (the
+    # plan in effect), "manual" (entered for the month) or "none" (0).
+    deposit_source = serializers.ChoiceField(
+        choices=["actual", "budget", "manual", "none"]
+    )
+    # The month of the budget plan used when deposit_source is "budget".
+    deposit_plan_month = serializers.DateField(allow_null=True)
 
 
 class WishlistReportItemSerializer(serializers.Serializer):

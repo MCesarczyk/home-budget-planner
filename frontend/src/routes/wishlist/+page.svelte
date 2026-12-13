@@ -6,8 +6,23 @@
 	import { ApiError } from '$lib/api/client';
 	import { fetchPurposeList } from '$lib/purposes/api';
 	import type { Purpose } from '$lib/purposes/types';
-	import { fetchWishlistReport, setWishlistPurpose, updateWishlistItem } from '$lib/wishlist/api';
-	import type { WishlistItem, WishlistReport, WishlistReportItem } from '$lib/wishlist/types';
+	import {
+		clearWishlistDeposit,
+		fetchWishlistReport,
+		fetchWishlistSettings,
+		setWishlistDeposit,
+		setWishlistDepositSubcategory,
+		setWishlistPurpose,
+		updateWishlistItem
+	} from '$lib/wishlist/api';
+	import type {
+		WishlistItem,
+		WishlistReport,
+		WishlistReportItem,
+		WishlistSettings
+	} from '$lib/wishlist/types';
+	import { fetchCategories, fetchSubcategories } from '$lib/transactions/api';
+	import type { Category, Subcategory } from '$lib/transactions/types';
 	import WishlistSchedule from '$lib/wishlist/WishlistSchedule.svelte';
 	import WishlistItems from '$lib/wishlist/WishlistItems.svelte';
 	import WishlistItemModal from '$lib/wishlist/WishlistItemModal.svelte';
@@ -20,6 +35,16 @@
 	let actionError = $state('');
 
 	let purposes = $state<Purpose[]>([]);
+	let settings = $state<WishlistSettings | null>(null);
+	let categories = $state<Category[]>([]);
+	let subcategories = $state<Subcategory[]>([]);
+	// Expense subcategories grouped by category, for the deposit budget line picker.
+	let depositLineGroups = $derived(
+		categories
+			.filter((c) => c.kind === 'expense')
+			.map((c) => ({ category: c, subs: subcategories.filter((s) => s.category === c.id) }))
+			.filter((g) => g.subs.length > 0)
+	);
 
 	let modalOpen = $state(false);
 	let editingItem = $state<WishlistItem | null>(null);
@@ -43,6 +68,15 @@
 			fetchPurposeList()
 				.then((list) => (purposes = list))
 				.catch(() => (purposes = []));
+			fetchWishlistSettings()
+				.then((s) => (settings = s))
+				.catch(() => (settings = null));
+			Promise.all([fetchCategories(), fetchSubcategories()])
+				.then(([c, s]) => {
+					categories = c;
+					subcategories = s;
+				})
+				.catch(() => {});
 		});
 	});
 
@@ -69,6 +103,28 @@
 			await loadReport();
 		} catch (err) {
 			actionError = err instanceof ApiError ? err.message : 'Failed to change the purpose.';
+		}
+	}
+
+	async function onDepositLineChange(e: Event) {
+		const raw = (e.currentTarget as HTMLSelectElement).value;
+		actionError = '';
+		try {
+			settings = await setWishlistDepositSubcategory(raw ? Number(raw) : null);
+			await loadReport();
+		} catch (err) {
+			actionError = err instanceof ApiError ? err.message : 'Failed to change the budget line.';
+		}
+	}
+
+	async function saveDeposit(month: string, amount: string | null) {
+		actionError = '';
+		try {
+			if (amount === null) await clearWishlistDeposit(month);
+			else await setWishlistDeposit(month, amount);
+			await loadReport();
+		} catch (err) {
+			actionError = err instanceof ApiError ? err.message : 'Failed to save the deposit.';
 		}
 	}
 
@@ -111,7 +167,7 @@
 	<div class="mx-auto max-w-2xl">
 		<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
 			<h1 class="text-lg font-semibold text-slate-900 dark:text-slate-100">Wishlist</h1>
-			<div class="flex items-center gap-2">
+			<div class="flex flex-wrap items-center gap-2">
 				<select
 					aria-label="Funding purpose"
 					value={report?.purpose?.id ?? ''}
@@ -121,6 +177,22 @@
 					<option value="">— no funding purpose —</option>
 					{#each purposes as purpose (purpose.id)}
 						<option value={purpose.id}>{purpose.name}</option>
+					{/each}
+				</select>
+				<select
+					aria-label="Deposit budget line"
+					title="The budget line whose planned amount is each month's deposit"
+					value={settings?.deposit_subcategory?.id ?? ''}
+					onchange={onDepositLineChange}
+					class="rounded-md border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+				>
+					<option value="">— no budget line —</option>
+					{#each depositLineGroups as group (group.category.id)}
+						<optgroup label={group.category.name}>
+							{#each group.subs as sub (sub.id)}
+								<option value={sub.id}>{sub.name}</option>
+							{/each}
+						</optgroup>
 					{/each}
 				</select>
 				<button
@@ -159,7 +231,7 @@
 		{/if}
 
 		<div class="space-y-4">
-			<WishlistSchedule {report} {loading} {error} />
+			<WishlistSchedule {report} {loading} {error} ondeposit={saveDeposit} />
 			<WishlistItems
 				{report}
 				{loading}

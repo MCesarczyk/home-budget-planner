@@ -11,11 +11,36 @@ export function fetchWishlistSettings(): Promise<WishlistSettings> {
 	return apiJson<WishlistSettings>('/wishlist/');
 }
 
-export function setWishlistPurpose(purpose: number | null): Promise<WishlistSettings> {
+function patchWishlistSettings(
+	patch: Partial<{ purpose: number | null; deposit_subcategory: number | null }>
+): Promise<WishlistSettings> {
 	return apiJson<WishlistSettings>('/wishlist/', {
 		method: 'PATCH',
-		body: JSON.stringify({ purpose })
+		body: JSON.stringify(patch)
 	});
+}
+
+export function setWishlistPurpose(purpose: number | null): Promise<WishlistSettings> {
+	return patchWishlistSettings({ purpose });
+}
+
+// The budget line whose planned amount is each month's deposit.
+export function setWishlistDepositSubcategory(
+	subcategory: number | null
+): Promise<WishlistSettings> {
+	return patchWishlistSettings({ deposit_subcategory: subcategory });
+}
+
+// A manual deposit for a month (YYYY-MM), used when the budget plans none.
+export function setWishlistDeposit(month: string, amount: string): Promise<unknown> {
+	return apiJson(`/wishlist/deposits/${month}/`, {
+		method: 'PUT',
+		body: JSON.stringify({ amount })
+	});
+}
+
+export function clearWishlistDeposit(month: string): Promise<void> {
+	return apiJson<void>(`/wishlist/deposits/${month}/`, { method: 'DELETE' });
 }
 
 export function createWishlistItem(input: WishlistItemInput): Promise<WishlistItem> {
