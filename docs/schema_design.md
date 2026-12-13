@@ -604,8 +604,8 @@ erDiagram
   deleted while it is in use (409).
 - `wishlist.deposit_subcategory_id` → subcategories, `ON DELETE SET_NULL`. It marks the
   budget line (an expense subcategory) that plans deposits into the fund.
-- `wishlist_deposits` holds manual per-month deposits for months the budget doesn't
-  cover. `amount >= 0` (DB check); 0 means "nothing this month".
+- `wishlist_deposits` holds manually entered deposits. Each applies from its month on,
+  until the next budget plan or entry. `amount >= 0` (DB check); 0 means "nothing this month".
 - `wishlist_items` stand alone. They are not tied to transactions. Marking an item as
   bought is a manual flag. The real spending is whatever leaves the purpose's
   accounts.
@@ -630,9 +630,10 @@ The window is M0 (the current month) to M0+11.
     accounts. Moves between those accounts are ignored.
 - **M1–M11 are planned:**
   - opening = the previous closing.
-  - deposit = the deposit line's amount in the budget plan in effect (the latest plan
-    dated in or before the month); otherwise the month's manual deposit; otherwise 0,
-    flagged "not planned".
+  - deposit = the most recent amount set on or before the month: either a budget
+    plan's amount for the deposit line, or a manually entered amount (which wins on
+    the same month). Months without their own inherit it. If nothing is set yet, or
+    the latest plan has no deposit line, it is 0, flagged "not planned".
   - outflow = unbought items due that month.
 - **Bought items** are excluded from planned outflow, so they are never counted twice.
   Their cost shows up in actual `withdrawn` once the money leaves the account.

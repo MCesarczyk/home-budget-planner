@@ -43,8 +43,9 @@ class WishlistView(APIView):
 
 @extend_schema(tags=["wishlist"])
 class WishlistDepositView(APIView):
-    """The manually planned deposit for one month (`YYYY-MM`). Used by the fund
-    schedule only when the budget plans nothing for that month."""
+    """The manually planned deposit for one month (`YYYY-MM`). In the fund
+    schedule it overrides the budget from that month on, until the next budget
+    plan or manual entry."""
 
     def _month(self, raw):
         month = _parse_month(raw)

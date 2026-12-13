@@ -386,12 +386,14 @@ class WishlistReportView(APIView):
     The current month is actual: opening = the funding purpose's balance at the
     start of the month, deposit / withdrawn = real money moved into / out of its
     accounts this month (transfers between its own accounts ignored). Later
-    months are planned. Their deposit comes from, in order:
-      1. "budget": the planned amount of the wishlist's deposit subcategory in
-         the budget plan in effect for that month (the latest plan dated in or
-         before it, as on the Budget page);
-      2. "manual": a WishlistDeposit entered for that month;
-      3. "none": nothing planned, so 0.
+    months are planned. Their deposit is the most recent amount set on or before
+    the month (deposit_from_month says when):
+      - "budget": a budget plan's amount for the wishlist's deposit
+        subcategory; a month without its own plan inherits the plan in effect,
+        as on the Budget page;
+      - "manual": a WishlistDeposit entered for a month; it carries forward
+        until the next plan or entry, and wins over a plan on the same month;
+      - "none": nothing set yet, or the latest plan has no deposit line, so 0.
     Outflow = what is still to be paid for open items (estimate − linked
     payments). Unbought items from past months are overdue and roll into the
     current month. Payments already made are in the actuals (balance /
@@ -485,9 +487,9 @@ class WishlistReportView(APIView):
             due = planned.get(month, {"need": ZERO, "want": ZERO})
             is_actual = i == 0
             if is_actual:
-                month_deposit, source, plan_month = deposit, "actual", None
+                month_deposit, source, from_month = deposit, "actual", None
             else:
-                month_deposit, source, plan_month = planned_deposits[month]
+                month_deposit, source, from_month = planned_deposits[month]
             outflow = due["need"] + due["want"] + (withdrawn if is_actual else ZERO)
             closing = balance + month_deposit - outflow
             months.append(
@@ -502,7 +504,7 @@ class WishlistReportView(APIView):
                     "closing": closing,
                     "is_actual": is_actual,
                     "deposit_source": source,
-                    "deposit_plan_month": plan_month,
+                    "deposit_from_month": from_month,
                 }
             )
             balance = closing
@@ -528,42 +530,45 @@ class WishlistReportView(APIView):
 
     @staticmethod
     def _planned_deposits(wishlist, start, end):
-        """month -> (deposit, source, plan month) for the planned months in
-        [start, end). See the class docstring for the precedence."""
-        line = wishlist.deposit_subcategory_id
-        # Plans dated before `end`, oldest first, each with its amount for the
-        # deposit line (None when the plan has no such item).
-        plans = []
-        if line:
+        """month -> (deposit, source, from month) for the planned months in
+        [start, end). See the class docstring for the rule."""
+        # Every point where the deposit was set, oldest first: a budget plan
+        # (its amount for the deposit line, None when it has no such line) or a
+        # manual entry. On the same month a manual entry sorts after the plan,
+        # so it wins.
+        events = []
+        if line := wishlist.deposit_subcategory_id:
             amounts = dict(
                 BudgetItem.objects.filter(
                     budget_plan__month__lt=end, subcategory_id=line
                 ).values_list("budget_plan__month", "amount")
             )
-            plans = [
-                (month, amounts.get(month))
-                for month in BudgetPlan.objects.filter(month__lt=end)
-                .order_by("month")
-                .values_list("month", flat=True)
+            events += [
+                (month, 0, amounts.get(month), "budget")
+                for month in BudgetPlan.objects.filter(month__lt=end).values_list(
+                    "month", flat=True
+                )
             ]
-        manual = dict(
-            WishlistDeposit.objects.filter(month__gte=start, month__lt=end).values_list(
-                "month", "amount"
-            )
-        )
+        events += [
+            (month, 1, amount, "manual")
+            for month, amount in WishlistDeposit.objects.filter(
+                month__lt=end
+            ).values_list("month", "amount")
+        ]
+        events.sort(key=lambda e: (e[0], e[1]))
 
         result = {}
+        latest = None
+        pending = iter(events)
+        upcoming = next(pending, None)
         month = start
         while month < end:
-            in_effect = None
-            for plan_month, amount in plans:
-                if plan_month > month:
-                    break
-                in_effect = (plan_month, amount)
-            if in_effect and in_effect[1] is not None:
-                result[month] = (in_effect[1], "budget", in_effect[0])
-            elif month in manual:
-                result[month] = (manual[month], "manual", None)
+            # Advance to the last event on or before this month.
+            while upcoming and upcoming[0] <= month:
+                latest = upcoming
+                upcoming = next(pending, None)
+            if latest and latest[2] is not None:
+                result[month] = (latest[2], latest[3], latest[0])
             else:
                 result[month] = (ZERO, "none", None)
             month = _add_months(month, 1)

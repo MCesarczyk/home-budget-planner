@@ -74,8 +74,8 @@ class WishlistItem(models.Model):
 
 
 class WishlistDeposit(models.Model):
-    """A manually planned deposit into the wishlist fund for one month, used
-    when the budget plans nothing for it. Month-grained (first day). Zero is
+    """A manually planned deposit into the wishlist fund, set at one month and
+    carried forward until the next budget plan or manual entry. Month-grained (first day). Zero is
     allowed: "nothing this month" differs from "not planned"."""
 
     month = models.DateField(unique=True)

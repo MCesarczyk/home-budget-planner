@@ -39,12 +39,48 @@
 		}
 	};
 
-	const isEditable = (row: WishlistMonth): boolean =>
-		!!ondeposit && (row.deposit_source === 'manual' || row.deposit_source === 'none');
+	// The amount was set at an earlier month (a plan or an entry) and carried here.
+	const isInherited = (row: WishlistMonth): boolean =>
+		!!row.deposit_from_month && row.deposit_from_month.slice(0, 7) !== row.month.slice(0, 7);
+
+	// Only an amount entered for this very month can be cleared.
+	const hasOwnEntry = (row: WishlistMonth): boolean =>
+		row.deposit_source === 'manual' && !isInherited(row);
+
+	// Inherited amounts carry no tag; they are shown in a muted colour instead.
+	function sourceKey(row: WishlistMonth): string | null {
+		return isInherited(row) ? null : row.deposit_source;
+	}
+
+	const depositColor = (row: WishlistMonth): string =>
+		isInherited(row)
+			? 'text-emerald-600/50 dark:text-emerald-400/50'
+			: 'text-emerald-600 dark:text-emerald-400';
+
+	function sourceHint(row: WishlistMonth): string {
+		const from = row.deposit_from_month ? fmtMonth(row.deposit_from_month) : '';
+		if (row.deposit_source === 'budget')
+			return isInherited(row)
+				? `Inherited from the budget plan for ${from}`
+				: `From the budget plan for ${from}`;
+		if (row.deposit_source === 'manual')
+			return isInherited(row) ? `Inherited from the amount entered for ${from}` : 'Entered amount';
+		if (row.deposit_source === 'none') return 'Not planned';
+		return 'Deposit';
+	}
+
+	function editHint(row: WishlistMonth): string {
+		if (hasOwnEntry(row)) return 'Entered amount — click to change, empty to clear';
+		if (row.deposit_source === 'none') return 'Not planned — click to enter an amount';
+		return `${sourceHint(row)} — click to override`;
+	}
+
+	// Every planned month can take a manual amount; it carries forward.
+	const isEditable = (row: WishlistMonth): boolean => !!ondeposit && !row.is_actual;
 
 	function startEdit(row: WishlistMonth) {
 		editing = row.month;
-		draft = row.deposit_source === 'manual' ? String(Number(row.deposit)) : '';
+		draft = row.deposit_source === 'none' ? '' : String(Number(row.deposit));
 		invalid = false;
 	}
 
@@ -58,8 +94,9 @@
 		const month = row.month.slice(0, 7);
 		let amount: string | null;
 		if (!draft.trim()) {
-			// Empty clears a manual amount; on an unplanned month there is nothing to do.
-			if (row.deposit_source !== 'manual') return cancel();
+			// Empty clears this month's own entry, so the month inherits again;
+			// without one there is nothing to clear.
+			if (!hasOwnEntry(row)) return cancel();
 			amount = null;
 		} else {
 			const value = evaluateAmount(draft);
@@ -100,8 +137,8 @@
 	<div class="border-b border-slate-200 px-4 py-3 dark:border-slate-800">
 		<h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">Fund schedule</h2>
 		<p class="text-xs text-slate-500 dark:text-slate-400">
-			Next 12 months. This month uses real balances. Later months use the wishlist deposit from the
-			budget plan in effect, or an amount you enter.
+			Next 12 months. This month uses real balances. Later months use the latest deposit set on or
+			before them: the wishlist line of a budget plan, or an amount you enter.
 		</p>
 	</div>
 
@@ -112,7 +149,8 @@
 	{:else if report}
 		<ul class="divide-y divide-slate-100 dark:divide-slate-800">
 			{#each report.months as row (row.month)}
-				{@const tag = SOURCE_TAG[row.deposit_source]}
+				{@const key = sourceKey(row)}
+				{@const tag = key ? SOURCE_TAG[key] : undefined}
 				<li
 					class="flex flex-col gap-1 px-4 py-2 text-sm sm:flex-row sm:items-baseline sm:justify-between"
 					data-testid="schedule-row"
@@ -153,17 +191,13 @@
 								type="button"
 								onclick={() => startEdit(row)}
 								aria-label="Edit deposit for {fmtMonth(row.month)}"
-								title="Deposit — click to enter an amount"
-								class="rounded text-emerald-600 underline decoration-dotted underline-offset-2 hover:text-emerald-700 dark:text-emerald-400"
-								>+{row.deposit}</button
+								title={editHint(row)}
+								class="rounded underline decoration-dotted underline-offset-2 hover:opacity-80 {depositColor(
+									row
+								)}">+{row.deposit}</button
 							>
 						{:else}
-							<span
-								class="text-emerald-600 dark:text-emerald-400"
-								title={row.deposit_plan_month
-									? `Deposit from the budget plan for ${fmtMonth(row.deposit_plan_month)}`
-									: 'Deposit'}>+{row.deposit}</span
-							>
+							<span class={depositColor(row)} title={sourceHint(row)}>+{row.deposit}</span>
 						{/if}
 						{#if tag}
 							<span class="{tagClass} {tag.cls}">{tag.label}</span>

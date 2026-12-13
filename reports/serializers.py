@@ -169,8 +169,10 @@ class WishlistMonthSerializer(serializers.Serializer):
     deposit_source = serializers.ChoiceField(
         choices=["actual", "budget", "manual", "none"]
     )
-    # The month of the budget plan used when deposit_source is "budget".
-    deposit_plan_month = serializers.DateField(allow_null=True)
+    # When the deposit was set: the budget plan's month or the manual entry's
+    # month. Differs from `month` when the amount is inherited; null for
+    # "actual" and "none".
+    deposit_from_month = serializers.DateField(allow_null=True)
 
 
 class WishlistReportItemSerializer(serializers.Serializer):

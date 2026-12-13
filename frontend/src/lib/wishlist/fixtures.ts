@@ -4,7 +4,8 @@ function month(
 	m: string,
 	opening: string,
 	closing: string,
-	source: DepositSource = 'budget'
+	source: DepositSource = 'budget',
+	fromMonth = source === 'budget' ? '2026-10-01' : m
 ): WishlistMonth {
 	const deposit = { actual: '300.00', budget: '1141.67', manual: '200.00', none: '0.00' }[source];
 	return {
@@ -18,7 +19,7 @@ function month(
 		closing,
 		is_actual: source === 'actual',
 		deposit_source: source,
-		deposit_plan_month: source === 'budget' ? '2026-10-01' : null
+		deposit_from_month: source === 'actual' || source === 'none' ? null : fromMonth
 	};
 }
 
@@ -37,7 +38,11 @@ export function makeReport(overrides: Partial<WishlistReport> = {}): WishlistRep
 			month('2026-11-01', '1500.00', '1800.00', 'actual'),
 			{ ...month('2026-12-01', '1800.00', '-9058.33'), need: '12000.00', outflow: '12000.00' },
 			month('2027-01-01', '-9058.33', '-8858.33', 'manual'),
-			month('2027-02-01', '-8858.33', '-8858.33', 'none')
+			month('2027-02-01', '-8858.33', '-8858.33', 'none'),
+			// March has its own plan; December above inherits October's.
+			month('2027-03-01', '-8858.33', '-7716.66', 'budget', '2027-03-01'),
+			// April carries forward the amount entered for January.
+			month('2027-04-01', '-7716.66', '-7516.66', 'manual', '2027-01-01')
 		],
 		items: [
 			{

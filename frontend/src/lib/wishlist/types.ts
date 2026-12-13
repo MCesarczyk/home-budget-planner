@@ -45,7 +45,9 @@ export interface WishlistMonth {
 	closing: string;
 	is_actual: boolean;
 	deposit_source: DepositSource;
-	deposit_plan_month: string | null; // the budget plan used, when source is "budget"
+	// When the deposit was set (a plan's or an entry's month); differs from
+	// `month` when inherited. Null for "actual" and "none".
+	deposit_from_month: string | null;
 }
 
 export interface WishlistReportItem extends WishlistItem {

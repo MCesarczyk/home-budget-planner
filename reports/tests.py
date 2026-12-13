@@ -465,7 +465,7 @@ class WishlistReportTests(APITestCase):
         self._fund()
         row = self._get()["months"][0]
         self.assertEqual(row["deposit_source"], "actual")
-        self.assertIsNone(row["deposit_plan_month"])
+        self.assertIsNone(row["deposit_from_month"])
 
     def test_budget_plan_in_effect_sets_deposit(self):
         self._fund()
@@ -477,10 +477,10 @@ class WishlistReportTests(APITestCase):
         for month in ("2026-12-01", "2027-10-01"):
             self.assertEqual(rows[month]["deposit"], "400.00")
             self.assertEqual(rows[month]["deposit_source"], "budget")
-            self.assertEqual(rows[month]["deposit_plan_month"], "2026-10-01")
+            self.assertEqual(rows[month]["deposit_from_month"], "2026-10-01")
         self.assertEqual(rows["2026-12-01"]["closing"], "2100.00")
 
-    def test_later_plan_without_line_falls_back_to_manual_then_none(self):
+    def test_manual_and_budget_amounts_carry_forward_latest_first(self):
         self._fund()
         line = self._deposit_line()
         BudgetItem.objects.create(
@@ -488,15 +488,44 @@ class WishlistReportTests(APITestCase):
         )
         self._plan("2027-03-01")  # no wishlist line from March on
         WishlistDeposit.objects.create(month="2027-03-01", amount="150")
-        # Budget wins over a manual amount for a month it covers.
+        # A manual amount overrides the plan in effect and carries forward.
         WishlistDeposit.objects.create(month="2027-01-01", amount="999")
         rows = self._rows()
-        self.assertEqual(rows["2027-01-01"]["deposit"], "400.00")
-        self.assertEqual(rows["2027-01-01"]["deposit_source"], "budget")
+        self.assertEqual(rows["2026-12-01"]["deposit"], "400.00")
+        self.assertEqual(rows["2026-12-01"]["deposit_source"], "budget")
+        self.assertEqual(rows["2027-01-01"]["deposit"], "999.00")
+        self.assertEqual(rows["2027-01-01"]["deposit_source"], "manual")
+        self.assertEqual(rows["2027-02-01"]["deposit"], "999.00")
+        self.assertEqual(rows["2027-02-01"]["deposit_source"], "manual")
+        self.assertEqual(rows["2027-02-01"]["deposit_from_month"], "2027-01-01")
+        # On the same month, the manual entry wins over the plan.
         self.assertEqual(rows["2027-03-01"]["deposit"], "150.00")
-        self.assertEqual(rows["2027-03-01"]["deposit_source"], "manual")
-        self.assertEqual(rows["2027-04-01"]["deposit"], "0.00")
-        self.assertEqual(rows["2027-04-01"]["deposit_source"], "none")
+        self.assertEqual(rows["2027-04-01"]["deposit"], "150.00")
+        self.assertEqual(rows["2027-04-01"]["deposit_from_month"], "2027-03-01")
+
+    def test_later_plan_takes_over_from_manual(self):
+        self._fund()
+        line = self._deposit_line()
+        WishlistDeposit.objects.create(month="2027-01-01", amount="999")
+        BudgetItem.objects.create(
+            budget_plan=self._plan("2027-04-01"), subcategory=line, amount="300"
+        )
+        self._plan("2027-07-01")  # a plan without the deposit line
+        rows = self._rows()
+        self.assertEqual(rows["2026-12-01"]["deposit_source"], "none")
+        self.assertEqual(rows["2027-03-01"]["deposit"], "999.00")
+        self.assertEqual(rows["2027-04-01"]["deposit"], "300.00")
+        self.assertEqual(rows["2027-04-01"]["deposit_source"], "budget")
+        self.assertEqual(rows["2027-06-01"]["deposit"], "300.00")
+        self.assertEqual(rows["2027-07-01"]["deposit"], "0.00")
+        self.assertEqual(rows["2027-07-01"]["deposit_source"], "none")
+
+    def test_manual_entry_before_the_window_carries_in(self):
+        self._fund()
+        WishlistDeposit.objects.create(month="2026-09-01", amount="75")
+        rows = self._rows()
+        self.assertEqual(rows["2026-12-01"]["deposit"], "75.00")
+        self.assertEqual(rows["2026-12-01"]["deposit_from_month"], "2026-09-01")
 
     def test_without_deposit_line_budget_is_ignored(self):
         self._fund()
