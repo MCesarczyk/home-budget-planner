@@ -1,6 +1,9 @@
+from django.db import transaction as db_transaction
 from rest_framework import serializers
 
 from wallets.serializers import AccountRefSerializer
+from wishlist.models import WishlistItem
+from wishlist.services import apply_wish_done, validate_wish_payment
 
 from .models import Category, Subcategory, Transaction
 
@@ -27,6 +30,14 @@ class SubcategoryNestedSerializer(serializers.ModelSerializer):
         fields = ["id", "name", "category"]
 
 
+class WishRefSerializer(serializers.ModelSerializer):
+    """Lightweight wish reference for embedding in a transaction."""
+
+    class Meta:
+        model = WishlistItem
+        fields = ["id", "name"]
+
+
 class TransactionReadSerializer(serializers.ModelSerializer):
     """GET representation: related data expanded so a client can render a
     transaction without extra lookups. All relations are already pulled by the
@@ -37,6 +48,7 @@ class TransactionReadSerializer(serializers.ModelSerializer):
     source_account = AccountRefSerializer(read_only=True)
     destination_account = AccountRefSerializer(read_only=True)
     subcategory = SubcategoryNestedSerializer(read_only=True)
+    wishlist_item = WishRefSerializer(read_only=True, allow_null=True)
 
     class Meta:
         model = Transaction
@@ -50,6 +62,7 @@ class TransactionReadSerializer(serializers.ModelSerializer):
             "destination_account",
             "subcategory",
             "affects_cashflow",
+            "wishlist_item",
         ]
 
     def get_type(self, obj) -> str:
@@ -60,7 +73,13 @@ class TransactionReadSerializer(serializers.ModelSerializer):
 
 class TransactionWriteSerializer(serializers.ModelSerializer):
     """POST/PUT/PATCH representation: related data is set by id. Carries the
-    cross-table validation; responses echo the nested read shape."""
+    cross-table validation; responses echo the nested read shape.
+
+    `wishlist_item` links the spending to a wish (partial payments allowed);
+    `wish_done` is the user's decision taken with the payment — mark the wish
+    done (true), reopen it (false), or leave it as is (omitted)."""
+
+    wish_done = serializers.BooleanField(write_only=True, required=False)
 
     class Meta:
         model = Transaction
@@ -73,7 +92,23 @@ class TransactionWriteSerializer(serializers.ModelSerializer):
             "destination_account",
             "subcategory",
             "affects_cashflow",
+            "wishlist_item",
+            "wish_done",
         ]
+
+    @db_transaction.atomic
+    def create(self, validated_data):
+        done = validated_data.pop("wish_done", None)
+        instance = super().create(validated_data)
+        apply_wish_done(instance.wishlist_item, done)
+        return instance
+
+    @db_transaction.atomic
+    def update(self, instance, validated_data):
+        done = validated_data.pop("wish_done", None)
+        instance = super().update(instance, validated_data)
+        apply_wish_done(instance.wishlist_item, done)
+        return instance
 
     def to_representation(self, instance):
         # Return the expanded shape after a write, matching GET.
@@ -101,6 +136,19 @@ class TransactionWriteSerializer(serializers.ModelSerializer):
         affects_cashflow = resolved("affects_cashflow")
         if affects_cashflow is None:  # create without the field: model default
             affects_cashflow = True
+        wish = resolved("wishlist_item")
+
+        if "wish_done" in attrs and wish is None:
+            raise serializers.ValidationError(
+                {"wish_done": "wish_done requires a wishlist_item."}
+            )
+        # Re-check whenever the link or either leg is (re)written, so a partial
+        # update can't move a wish payment onto a non-funding account.
+        if wish is not None and (
+            self.instance is None
+            or {"wishlist_item", "source_account", "destination_account"} & attrs.keys()
+        ):
+            validate_wish_payment(source, destination)
 
         if source is None and destination is None:
             raise serializers.ValidationError(

@@ -346,6 +346,12 @@
 										<span class="text-sm text-slate-700 dark:text-slate-300"
 											>{categoryLabel(tx)}</span
 										>
+										{#if tx.wishlist_item}
+											<span
+												class="w-fit rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:bg-violet-900/40 dark:text-violet-300"
+												>wish: {tx.wishlist_item.name}</span
+											>
+										{/if}
 										{#if tx.comment}
 											<span class="text-xs text-slate-400 dark:text-slate-500">{tx.comment}</span>
 										{/if}
@@ -397,6 +403,12 @@
 											</td>
 											<td class="px-4 py-3 text-slate-700 dark:text-slate-300">
 												{categoryLabel(tx)}
+												{#if tx.wishlist_item}
+													<span
+														class="ml-1 rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:bg-violet-900/40 dark:text-violet-300"
+														>wish: {tx.wishlist_item.name}</span
+													>
+												{/if}
 												{#if tx.comment}
 													<span class="block text-xs text-slate-400 dark:text-slate-500"
 														>{tx.comment}</span

@@ -4,6 +4,8 @@ import { page } from 'vitest/browser';
 import { ApiError } from '$lib/api/client';
 import TransactionModal from './TransactionModal.svelte';
 import * as api from './api';
+import * as wishlistApi from '$lib/wishlist/api';
+import { makeReport } from '$lib/wishlist/fixtures';
 import { today } from './helpers';
 import type { Transaction } from './types';
 
@@ -15,6 +17,7 @@ vi.mock('./api', () => ({
 	updateTransaction: vi.fn(),
 	deleteTransaction: vi.fn()
 }));
+vi.mock('$lib/wishlist/api', () => ({ fetchWishlistReport: vi.fn() }));
 
 const createTransaction = vi.mocked(api.createTransaction);
 const updateTransaction = vi.mocked(api.updateTransaction);
@@ -29,7 +32,8 @@ const existing: Transaction = {
 	affects_cashflow: true,
 	source_account: { id: 1, name: 'Checking' },
 	destination_account: null,
-	subcategory: { id: 10, name: 'Groceries', category: { id: 1, name: 'Food', kind: 'expense' } }
+	subcategory: { id: 10, name: 'Groceries', category: { id: 1, name: 'Food', kind: 'expense' } },
+	wishlist_item: null
 };
 
 beforeEach(() => {
@@ -37,6 +41,7 @@ beforeEach(() => {
 	vi.mocked(api.fetchAccounts).mockResolvedValue([{ id: 1, name: 'Checking', is_active: true }]);
 	vi.mocked(api.fetchCategories).mockResolvedValue([{ id: 1, name: 'Food', kind: 'expense' }]);
 	vi.mocked(api.fetchSubcategories).mockResolvedValue([{ id: 10, name: 'Groceries', category: 1 }]);
+	vi.mocked(wishlistApi.fetchWishlistReport).mockResolvedValue(makeReport());
 	createTransaction.mockResolvedValue({} as Transaction);
 	updateTransaction.mockResolvedValue({} as Transaction);
 	deleteTransaction.mockResolvedValue(undefined);
@@ -124,5 +129,36 @@ describe('TransactionModal', () => {
 		await rerender({ ...props, open: false });
 		await rerender({ ...props, open: true });
 		await expect.element(page.getByText('Save failed.')).not.toBeInTheDocument();
+	});
+});
+
+describe('TransactionModal — wish payment preset', () => {
+	it('loads wishes and pays the preset wish from a funding account', async () => {
+		vi.mocked(api.fetchAccounts).mockResolvedValue([
+			{ id: 1, name: 'Checking', is_active: true },
+			{ id: 21, name: 'Fund', is_active: true }
+		]);
+		render(TransactionModal, {
+			open: true,
+			preset: { wishlistItem: 1, accountId: 21, amount: 11500 },
+			onclose: vi.fn(),
+			onsaved: vi.fn()
+		});
+		await expect.element(page.getByRole('combobox', { name: 'Wish' })).toHaveValue('1');
+		await page.getByRole('combobox', { name: 'Category', exact: true }).selectOptions('1');
+		await page.getByRole('combobox', { name: 'Subcategory' }).selectOptions('10');
+		await page.getByRole('button', { name: 'Save' }).click();
+		await vi.waitFor(() =>
+			expect(createTransaction).toHaveBeenCalledWith(
+				expect.objectContaining({ source_account: 21, wishlist_item: 1, wish_done: true })
+			)
+		);
+	});
+
+	it('still works when the wishlist report fails', async () => {
+		vi.mocked(wishlistApi.fetchWishlistReport).mockRejectedValue(new Error('down'));
+		render(TransactionModal, { open: true, onclose: vi.fn(), onsaved: vi.fn() });
+		await expect.element(page.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+		expect(page.getByRole('combobox', { name: 'Wish' }).elements()).toHaveLength(0);
 	});
 });

@@ -20,6 +20,10 @@ export interface TransactionCreateInput {
 	source_account?: number | null;
 	destination_account?: number | null;
 	subcategory?: number | null;
+	// Link to a wish; only allowed from the wishlist's funding accounts.
+	wishlist_item?: number | null;
+	// Decision taken with the payment: wish done (true) / reopened (false).
+	wish_done?: boolean;
 }
 
 export interface DateRange {
@@ -31,6 +35,7 @@ export interface TransactionFilters extends DateRange {
 	type?: TransactionType;
 	category?: number;
 	subcategory?: number;
+	wishlist_item?: number;
 }
 
 function buildQuery(filters: TransactionFilters, page: number): string {
@@ -40,6 +45,7 @@ function buildQuery(filters: TransactionFilters, page: number): string {
 	if (filters.type) q.set('type', filters.type);
 	if (filters.category) q.set('category', String(filters.category));
 	if (filters.subcategory) q.set('subcategory', String(filters.subcategory));
+	if (filters.wishlist_item) q.set('wishlist_item', String(filters.wishlist_item));
 	if (page > 1) q.set('page', String(page));
 	return q.toString();
 }

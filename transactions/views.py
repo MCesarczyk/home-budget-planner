@@ -47,6 +47,11 @@ class SubcategoryViewSet(viewsets.ModelViewSet):
                 description="Category id (matched via subcategory).",
             ),
             OpenApiParameter(
+                "wishlist_item",
+                OpenApiTypes.INT,
+                description="Payments linked to this wish.",
+            ),
+            OpenApiParameter(
                 "date_from",
                 OpenApiTypes.DATE,
                 description="Inclusive lower bound on tx_date (YYYY-MM-DD).",
@@ -80,17 +85,24 @@ class TransactionViewSet(viewsets.ModelViewSet):
             "destination_account",
             "subcategory",
             "subcategory__category",
+            "wishlist_item",
         ).order_by("-tx_date", "-id")
 
         params = self.request.query_params
 
         tx_type = params.get("type")
         if tx_type == "income":
-            qs = qs.filter(source_account__isnull=True, destination_account__isnull=False)
+            qs = qs.filter(
+                source_account__isnull=True, destination_account__isnull=False
+            )
         elif tx_type == "expense":
-            qs = qs.filter(source_account__isnull=False, destination_account__isnull=True)
+            qs = qs.filter(
+                source_account__isnull=False, destination_account__isnull=True
+            )
         elif tx_type == "transfer":
-            qs = qs.filter(source_account__isnull=False, destination_account__isnull=False)
+            qs = qs.filter(
+                source_account__isnull=False, destination_account__isnull=False
+            )
 
         if account := params.get("account"):
             qs = qs.filter(Q(source_account=account) | Q(destination_account=account))
@@ -102,6 +114,8 @@ class TransactionViewSet(viewsets.ModelViewSet):
             qs = qs.filter(subcategory=subcategory)
         if category := params.get("category"):
             qs = qs.filter(subcategory__category=category)
+        if wish := params.get("wishlist_item"):
+            qs = qs.filter(wishlist_item=wish)
         if date_from := params.get("date_from"):
             qs = qs.filter(tx_date__gte=date_from)
         if date_to := params.get("date_to"):

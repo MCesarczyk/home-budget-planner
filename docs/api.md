@@ -257,6 +257,8 @@ you never send `type`; you set the legs. **Full CRUD** (including `DELETE`).
 | `destination_account` | int (FK) | nullable — the account money lands in |
 | `subcategory` | int (FK) | nullable — see rules below |
 | `affects_cashflow` | bool | defaults to `true`; `false` marks a net-worth-only revaluation (no subcategory required; excluded from cashflow, spending and budget progress — balances and net worth still include it) |
+| `wishlist_item` | int (FK) | nullable — the wish this spending pays for (fully or partially); see wish payments below |
+| `wish_done` | bool | write-only, optional — with a `wishlist_item`: mark the wish done (`true`), reopen it (`false`); omit to leave it as is |
 
 **Fields — read (response body)**
 
@@ -269,6 +271,7 @@ you never send `type`; you set the legs. **Full CRUD** (including `DELETE`).
 | `source_account` | object \| null | `{ "id", "name" }` (account `balance` is **not** included here) |
 | `destination_account` | object \| null | `{ "id", "name" }` |
 | `subcategory` | object \| null | `{ "id", "name", "category": { "id", "name", "kind" } }` |
+| `wishlist_item` | object \| null | `{ "id", "name" }` |
 
 **How the three types are expressed** (direction is encoded by the legs, never by
 the sign of `amount`):
@@ -288,6 +291,20 @@ the sign of `amount`):
 - Income/expense (one leg) **must** have a `subcategory`, and its category `kind`
   must match the shape (income→income category, expense→expense category).
 
+**Wish payments.** Setting `wishlist_item` links the spending to a wish (§4.7).
+- A wish can have many payments, so partial payments are allowed, and the total
+  paid may differ from the estimate.
+- The rules return **400** keyed by `wishlist_item`. They are checked whenever the
+  link or either leg is written:
+  - A funding purpose must be chosen.
+  - `source_account` must be one of the funding purpose's accounts.
+  - `destination_account` (if set) must **not** be one of them. Moving money between
+    the purpose's own accounts isn't spending.
+- `wish_done` without a `wishlist_item` → 400 `{"wish_done": [...]}`.
+- Deleting the wish unlinks its payments (`wishlist_item` becomes `null`). The
+  transactions themselves are kept.
+- Changing the funding purpose later does not invalidate past payments.
+
 **Query filters** (combine freely, all optional):
 
 | Param | Example | Meaning |
@@ -298,6 +315,7 @@ the sign of `amount`):
 | `destination_account` | `?destination_account=2` | id on the destination leg |
 | `subcategory` | `?subcategory=4` | subcategory id |
 | `category` | `?category=3` | category id (matched via subcategory) |
+| `wishlist_item` | `?wishlist_item=5` | payments linked to this wish |
 | `date_from` | `?date_from=2024-01-01` | inclusive lower bound on `tx_date` |
 | `date_to` | `?date_to=2024-12-31` | inclusive upper bound on `tx_date` |
 | `page` | `?page=2` | pagination |
@@ -442,6 +460,110 @@ when the purpose has no target.
   ]
 }
 ```
+
+**`GET /api/v1/reports/wishlist/`**: the wishlist fund schedule (see §4.7) over a
+**rolling 12-month window starting at the current month**. There is no start-month
+parameter.
+- **Current month** (`is_actual: true`) uses real numbers:
+  - `opening` = Σ balances of the funding purpose's accounts at the start of the month.
+  - `deposit` / `withdrawn` = money moved into / out of those accounts this month.
+    Transfers between the purpose's own accounts are ignored.
+- **Later months** are planned:
+  - `opening` = the previous `closing`.
+  - `deposit` is the **most recent amount set on or before the month**.
+    `deposit_from_month` says when it was set; if that's an earlier month, the amount
+    is inherited. `deposit_source` says what set it:
+    - `"budget"`: a budget plan's amount for the wishlist's `deposit_subcategory`.
+    - `"manual"`: an amount entered for a month (`/api/v1/wishlist/deposits/`). On the
+      same month it wins over a plan.
+    - `"none"`: nothing set yet, or the latest plan has no deposit line, so `0.00`.
+  - `planned_deposit` is what this rule plans for the month, also for the current
+    month (whose `deposit` is actual); `null` when nothing is planned. The frontend
+    uses it to prefill the wishlist line of a new budget plan.
+  - Example: a plan in October with the line at 400, an entry of 999 in January and a
+    plan in April with 300 give Nov–Dec 400, Jan–Mar 999, and April on 300.
+  - The current month has `deposit_source: "actual"`.
+- **`monthly_average`** (`totals / 12`) is a reference for how much to set aside per
+  month. It does not drive the schedule.
+- **Outflow**: `outflow` = `withdrawn` + what is still to be paid for items due that
+  month (`need` + `want`, each item's `remaining`).
+- **Per item**: `paid` = Σ linked payments. For an open wish, `remaining` =
+  `max(amount − paid, 0)`; for a done one it is 0. Payments already made are in the
+  balance or `withdrawn`, so nothing is counted twice.
+- **Totals** use each item's effective cost:
+  - Done and paid: the real price (`paid`).
+  - Done without payments: the estimate (`amount`).
+  - Open: `max(amount, paid)`.
+- **Overdue items** (unbought, dated before the current month) are listed with
+  `is_overdue: true` and charged to the current month.
+- **Closing**: `closing = opening + deposit − outflow`. A negative value is a projected
+  shortfall.
+- **No funding purpose set**: `purpose` is `null` and the schedule starts from 0.
+```json
+{
+  "purpose": { "id": 4, "name": "Irregular expenses", "current_amount": "1700.00", "account_ids": [5, 6] },
+  "totals": { "need": "12000.00", "want": "3700.00", "total": "15700.00" },
+  "monthly_average": { "need": "1000.00", "want": "308.33", "total": "1308.33" },
+  "months": [
+    { "month": "2026-11-01", "opening": "1500.00", "deposit": "300.00", "withdrawn": "100.00",
+      "need": "0.00", "want": "0.00", "outflow": "100.00", "closing": "1700.00", "is_actual": true,
+      "deposit_source": "actual", "deposit_from_month": null, "planned_deposit": "1300.00" },
+    { "month": "2026-12-01", "opening": "1700.00", "deposit": "1300.00", "withdrawn": "0.00",
+      "need": "12000.00", "want": "0.00", "outflow": "12000.00", "closing": "-9000.00", "is_actual": false,
+      "deposit_source": "budget", "deposit_from_month": "2026-10-01", "planned_deposit": "1300.00" }
+  ],
+  "items": [
+    { "id": 1, "name": "Orthodontist", "month": "2026-12-01", "amount": "12000.00",
+      "kind": "need", "note": "", "is_bought": false, "is_overdue": false,
+      "paid": "500.00", "remaining": "11500.00", "payment_count": 1 }
+  ],
+  "overdue_count": 0
+}
+```
+
+### 4.7 Wishlist: `/api/v1/wishlist/` and `/api/v1/wishlist-items/`
+The wishlist holds small, dated goals spread over the year (the "irregular expenses
+fund"). Big goals with their own target are what purposes are for. The wishlist is
+paid for by **one chosen purpose**, whose accounts supply the balance in the
+schedule report above. The link lives on the wishlist side, so purposes are unchanged.
+
+**`GET` / `PATCH /api/v1/wishlist/`**: singleton settings.
+- `PATCH {"purpose": <id> | null}` chooses or clears the funding purpose.
+- `PATCH {"deposit_subcategory": <id> | null}` chooses or clears the budget line whose
+  planned amount is each month's deposit. It must be an expense subcategory, else 400.
+  Deleting that subcategory just clears the setting (SET_NULL).
+- Either field can be sent alone. An unknown id → 400.
+- Deleting the purpose while it funds the wishlist → `409` (PROTECT).
+```json
+{
+  "purpose": { "id": 4, "name": "Irregular expenses", "account_ids": [5, 6] },
+  "deposit_subcategory": { "id": 50, "name": "Wishlist", "category": { "id": 5, "name": "Savings" } }
+}
+```
+
+**`PUT` / `DELETE /api/v1/wishlist/deposits/<YYYY-MM>/`**: the manual deposit for one
+month. In the schedule it applies from that month on, until the next budget plan or
+entry. Deleting it makes the month inherit again.
+- `PUT {"amount": "150.00"}` creates or replaces it. The amount must be ≥ 0; `0` means
+  "nothing this month", which differs from "not planned". Returns
+  `{"month": "2027-03-01", "amount": "150.00"}`.
+- `DELETE` removes it → 204, or 404 if there was none.
+- A month that isn't `YYYY-MM` (a full date is also accepted) → 400.
+
+**`/api/v1/wishlist-items/`**: standard CRUD, paginated.
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | int | read-only |
+| `name` | string | max 100 |
+| `month` | date | any day; normalised to the 1st of the month |
+| `amount` | decimal string | must be > 0 |
+| `kind` | `"need"` \| `"want"` | default `"need"` |
+| `note` | string | optional, max 255 |
+| `is_bought` | bool | default `false` |
+
+List filters: `?month_from=YYYY-MM&month_to=YYYY-MM` (both inclusive; a full date
+is also accepted).
 
 ---
 

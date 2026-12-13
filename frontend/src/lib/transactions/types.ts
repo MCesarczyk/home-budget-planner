@@ -42,6 +42,8 @@ export interface Transaction {
 	subcategory: SubcategoryNested | null;
 	/** False for a net-worth-only revaluation (excluded from cashflow/spending/budgets). */
 	affects_cashflow: boolean;
+	// The wish this spending pays for (fully or partially), if any.
+	wishlist_item: { id: number; name: string } | null;
 }
 
 export interface Paginated<T> {

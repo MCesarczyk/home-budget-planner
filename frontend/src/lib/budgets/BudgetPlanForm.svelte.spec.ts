@@ -171,4 +171,64 @@ describe('BudgetPlanForm', () => {
 		expect(el.contains(document.getElementById('budget-month'))).toBe(true);
 		expect(el.contains(page.getByTestId('budget-totals').element())).toBe(true);
 	});
+
+	describe('wishlist deposit prefill', () => {
+		const wishlistDeposit = {
+			subcategory: 7,
+			byMonth: { '2024-01': '300.00', '2024-02': '450.00', '2024-03': '0.00' }
+		};
+		const template: BudgetPlanDetail = {
+			id: 5,
+			month: '2023-12-01',
+			planned_income: '0.00',
+			planned_expense: '100.00',
+			items: [
+				{
+					id: 1,
+					amount: '100.00',
+					subcategory: {
+						id: 7,
+						name: 'Electricity',
+						category: { id: 3, name: 'Housing', kind: 'expense' }
+					}
+				}
+			]
+		};
+		const amount = () => page.getByRole('spinbutton', { name: 'Amount for Electricity' });
+		const month = () => page.getByLabelText('Month');
+
+		it('replaces the template amount with the wishlist deposit and marks the line', async () => {
+			setup({ template, wishlistDeposit });
+			await expect.element(amount()).toHaveValue(300);
+			await expect.element(page.getByText('wishlist', { exact: true })).toBeInTheDocument();
+		});
+
+		it('follows the month until the line is edited', async () => {
+			setup({ template, wishlistDeposit });
+			await month().fill('2024-02');
+			await expect.element(amount()).toHaveValue(450);
+
+			// A planned 0 leaves the line out.
+			await month().fill('2024-03');
+			await expect
+				.element(page.getByRole('checkbox', { name: 'Include Electricity' }))
+				.not.toBeChecked();
+
+			await month().fill('2024-01');
+			await expect.element(amount()).toHaveValue(300);
+			await amount().fill('333');
+			await month().fill('2024-02');
+			await expect.element(amount()).toHaveValue(333);
+		});
+
+		it('keeps the template amount for a month the wishlist does not cover', async () => {
+			setup({ template, wishlistDeposit: { subcategory: 7, byMonth: {} } });
+			await expect.element(amount()).toHaveValue(100);
+		});
+
+		it('is ignored when editing an existing plan', async () => {
+			setup({ initial: template, wishlistDeposit });
+			await expect.element(amount()).toHaveValue(100);
+		});
+	});
 });

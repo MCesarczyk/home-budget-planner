@@ -1,12 +1,16 @@
+from datetime import date
 from decimal import Decimal
+from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
 
+from budgets.models import BudgetItem, BudgetPlan
 from transactions.models import Category, Subcategory, Transaction
 from wallets.models import Account, Purpose
+from wishlist.models import Wishlist, WishlistDeposit, WishlistItem
 
 
 class OffBudgetReportTests(APITestCase):
@@ -237,3 +241,313 @@ class OffBudgetReportTests(APITestCase):
         )
         resp = self.client.get(reverse("report-cashflow"))
         self.assertEqual(Decimal(str(resp.data["totals"]["income"])), Decimal("12.50"))
+
+
+class WishlistReportTests(APITestCase):
+    """Rolling 12-month fund schedule, frozen at 2026-11-15 (window Nov 2026 –
+    Oct 2027)."""
+
+    TODAY = date(2026, 11, 15)
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user(username="t", password="pw")
+        cls.checking = Account.objects.create(name="Checking", type="checking")
+        cls.fund = Purpose.objects.create(name="Irregular", is_off_budget=True)
+        cls.acc_a = Account.objects.create(
+            name="Fund A", type="savings", purpose=cls.fund, opening_balance="1000"
+        )
+        cls.acc_b = Account.objects.create(
+            name="Fund B", type="savings", purpose=cls.fund
+        )
+        # Before the window: lands in the opening balance.
+        Transaction.objects.create(
+            source_account=cls.checking,
+            destination_account=cls.acc_a,
+            tx_date="2026-10-10",
+            amount="500.00",
+        )
+        # Current month actuals: 300 in, 100 out, 50 moved A -> B (ignored).
+        Transaction.objects.create(
+            source_account=cls.checking,
+            destination_account=cls.acc_b,
+            tx_date="2026-11-03",
+            amount="300.00",
+        )
+        gifts = Category.objects.create(name="Gifts", kind=Category.Kind.EXPENSE)
+        Transaction.objects.create(
+            source_account=cls.acc_a,
+            subcategory=Subcategory.objects.create(category=gifts, name="Birthday"),
+            tx_date="2026-11-05",
+            amount="100.00",
+        )
+        Transaction.objects.create(
+            source_account=cls.acc_a,
+            destination_account=cls.acc_b,
+            tx_date="2026-11-06",
+            amount="50.00",
+        )
+
+    def setUp(self):
+        self.client.force_authenticate(self.user)
+        patcher = mock.patch(
+            "reports.views.timezone.localdate", return_value=self.TODAY
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _fund(self):
+        wl = Wishlist.load()
+        wl.purpose = self.fund
+        wl.save()
+
+    def _get(self):
+        resp = self.client.get(reverse("report-wishlist"))
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        return resp.data
+
+    def test_without_purpose_runs_from_zero(self):
+        WishlistItem.objects.create(name="Bike", month="2027-01-01", amount="1200")
+        data = self._get()
+        self.assertIsNone(data["purpose"])
+        self.assertEqual(len(data["months"]), 12)
+        m0 = data["months"][0]
+        self.assertEqual(m0["month"], "2026-11-01")
+        self.assertTrue(m0["is_actual"])
+        self.assertEqual(m0["opening"], "0.00")
+        self.assertEqual(m0["deposit"], "0.00")
+        self.assertEqual(data["months"][-1]["month"], "2027-10-01")
+
+    def test_current_month_uses_actuals(self):
+        self._fund()
+        data = self._get()
+        self.assertEqual(data["purpose"]["current_amount"], "1700.00")
+        self.assertEqual(
+            data["purpose"]["account_ids"], sorted([self.acc_a.id, self.acc_b.id])
+        )
+        m0 = data["months"][0]
+        self.assertEqual(m0["opening"], "1500.00")
+        self.assertEqual(m0["deposit"], "300.00")
+        self.assertEqual(m0["withdrawn"], "100.00")
+        self.assertEqual(m0["outflow"], "100.00")
+        self.assertEqual(m0["closing"], "1700.00")
+
+    def test_planned_months_use_unbought_items(self):
+        self._fund()
+        WishlistItem.objects.create(
+            name="Orthodontist", month="2026-12-01", amount="12000", kind="need"
+        )
+        WishlistItem.objects.create(
+            name="Espresso", month="2027-02-01", amount="1700", kind="want"
+        )
+        WishlistItem.objects.create(
+            name="Trainer",
+            month="2027-02-01",
+            amount="2000",
+            kind="want",
+            is_bought=True,
+        )
+        data = self._get()
+        self.assertEqual(data["totals"]["need"], "12000.00")
+        self.assertEqual(data["totals"]["want"], "3700.00")
+        self.assertEqual(data["totals"]["total"], "15700.00")
+        self.assertEqual(data["monthly_average"]["total"], "1308.33")
+
+        dec, jan, feb = data["months"][1], data["months"][2], data["months"][3]
+        self.assertFalse(dec["is_actual"])
+        self.assertEqual(dec["opening"], "1700.00")
+        # No budget line and no manual amount: nothing deposited.
+        self.assertEqual(dec["deposit"], "0.00")
+        self.assertEqual(dec["deposit_source"], "none")
+        self.assertEqual(dec["need"], "12000.00")
+        # Shortfall carries forward as a negative balance.
+        self.assertEqual(dec["closing"], "-10300.00")
+        self.assertEqual(jan["opening"], "-10300.00")
+        self.assertEqual(jan["closing"], "-10300.00")
+        # Bought trainer is not planned outflow again.
+        self.assertEqual(feb["want"], "1700.00")
+        self.assertEqual(feb["outflow"], "1700.00")
+
+    def test_overdue_unbought_rolls_into_current_month(self):
+        self._fund()
+        WishlistItem.objects.create(name="Vet", month="2026-08-01", amount="400")
+        WishlistItem.objects.create(
+            name="Old bought", month="2026-07-01", amount="999", is_bought=True
+        )
+        WishlistItem.objects.create(name="Too far", month="2027-11-01", amount="5000")
+        data = self._get()
+        self.assertEqual(data["overdue_count"], 1)
+        self.assertEqual([i["name"] for i in data["items"]], ["Vet"])
+        self.assertTrue(data["items"][0]["is_overdue"])
+        m0 = data["months"][0]
+        self.assertEqual(m0["need"], "400.00")
+        self.assertEqual(m0["outflow"], "500.00")  # 100 withdrawn + 400 overdue
+        self.assertEqual(data["totals"]["total"], "400.00")
+
+    def _payment(self, wish, amount, tx_date="2026-11-10"):
+        gear = Category.objects.get_or_create(name="Gear", kind=Category.Kind.EXPENSE)[
+            0
+        ]
+        sub = Subcategory.objects.get_or_create(category=gear, name="Gadgets")[0]
+        Transaction.objects.create(
+            source_account=self.acc_a,
+            subcategory=sub,
+            tx_date=tx_date,
+            amount=amount,
+            wishlist_item=wish,
+        )
+
+    def test_partial_payment_plans_only_the_remainder(self):
+        self._fund()
+        wish = WishlistItem.objects.create(
+            name="Bike", month="2026-11-01", amount="1200", kind="want"
+        )
+        self._payment(wish, "500.00")
+        data = self._get()
+        row = data["items"][0]
+        self.assertEqual(row["paid"], "500.00")
+        self.assertEqual(row["remaining"], "700.00")
+        self.assertEqual(row["payment_count"], 1)
+        m0 = data["months"][0]
+        # 100 (fixture) + 500 paid are actual; only 700 is still planned.
+        self.assertEqual(m0["withdrawn"], "600.00")
+        self.assertEqual(m0["want"], "700.00")
+        self.assertEqual(m0["outflow"], "1300.00")
+        self.assertEqual(data["totals"]["total"], "1200.00")
+
+    def test_done_wish_uses_real_price(self):
+        self._fund()
+        wish = WishlistItem.objects.create(
+            name="Bike", month="2026-12-01", amount="1200", is_bought=True
+        )
+        self._payment(wish, "800.00")
+        self._payment(wish, "500.00")
+        data = self._get()
+        self.assertEqual(data["totals"]["total"], "1300.00")
+        self.assertEqual(data["items"][0]["remaining"], "0.00")
+        self.assertEqual(data["months"][1]["outflow"], "0.00")
+
+    def test_done_wish_without_payments_keeps_estimate(self):
+        self._fund()
+        WishlistItem.objects.create(
+            name="Gift", month="2026-12-01", amount="300", is_bought=True
+        )
+        data = self._get()
+        self.assertEqual(data["totals"]["total"], "300.00")
+        self.assertEqual(data["months"][1]["outflow"], "0.00")
+
+    def test_overpaid_open_wish_counts_paid(self):
+        self._fund()
+        wish = WishlistItem.objects.create(
+            name="Bike", month="2026-12-01", amount="1000"
+        )
+        self._payment(wish, "1100.00")
+        data = self._get()
+        self.assertEqual(data["totals"]["total"], "1100.00")
+        self.assertEqual(data["items"][0]["remaining"], "0.00")
+
+    # --- planned deposits -------------------------------------------------
+    def _deposit_line(self):
+        savings = Category.objects.create(name="Savings", kind=Category.Kind.EXPENSE)
+        line = Subcategory.objects.create(category=savings, name="Wishlist")
+        wl = Wishlist.load()
+        wl.deposit_subcategory = line
+        wl.save()
+        return line
+
+    def _plan(self, month):
+        return BudgetPlan.objects.create(month=month)
+
+    def _rows(self):
+        return {r["month"]: r for r in self._get()["months"]}
+
+    def test_current_month_deposit_is_actual(self):
+        self._fund()
+        row = self._get()["months"][0]
+        self.assertEqual(row["deposit_source"], "actual")
+        self.assertIsNone(row["deposit_from_month"])
+        self.assertIsNone(row["planned_deposit"])
+
+    def test_planned_deposit_includes_current_month(self):
+        self._fund()
+        WishlistDeposit.objects.create(month="2026-10-01", amount="250")
+        rows = self._get()["months"]
+        # The current month keeps its actual deposit but reports the plan.
+        self.assertEqual(rows[0]["deposit"], "300.00")
+        self.assertEqual(rows[0]["planned_deposit"], "250.00")
+        self.assertEqual(rows[1]["deposit"], "250.00")
+        self.assertEqual(rows[1]["planned_deposit"], "250.00")
+
+    def test_budget_plan_in_effect_sets_deposit(self):
+        self._fund()
+        line = self._deposit_line()
+        plan = self._plan("2026-10-01")
+        BudgetItem.objects.create(budget_plan=plan, subcategory=line, amount="400")
+        rows = self._rows()
+        # October's plan is still in effect for every planned month.
+        for month in ("2026-12-01", "2027-10-01"):
+            self.assertEqual(rows[month]["deposit"], "400.00")
+            self.assertEqual(rows[month]["deposit_source"], "budget")
+            self.assertEqual(rows[month]["deposit_from_month"], "2026-10-01")
+        self.assertEqual(rows["2026-12-01"]["closing"], "2100.00")
+
+    def test_manual_and_budget_amounts_carry_forward_latest_first(self):
+        self._fund()
+        line = self._deposit_line()
+        BudgetItem.objects.create(
+            budget_plan=self._plan("2026-12-01"), subcategory=line, amount="400"
+        )
+        self._plan("2027-03-01")  # no wishlist line from March on
+        WishlistDeposit.objects.create(month="2027-03-01", amount="150")
+        # A manual amount overrides the plan in effect and carries forward.
+        WishlistDeposit.objects.create(month="2027-01-01", amount="999")
+        rows = self._rows()
+        self.assertEqual(rows["2026-12-01"]["deposit"], "400.00")
+        self.assertEqual(rows["2026-12-01"]["deposit_source"], "budget")
+        self.assertEqual(rows["2027-01-01"]["deposit"], "999.00")
+        self.assertEqual(rows["2027-01-01"]["deposit_source"], "manual")
+        self.assertEqual(rows["2027-02-01"]["deposit"], "999.00")
+        self.assertEqual(rows["2027-02-01"]["deposit_source"], "manual")
+        self.assertEqual(rows["2027-02-01"]["deposit_from_month"], "2027-01-01")
+        # On the same month, the manual entry wins over the plan.
+        self.assertEqual(rows["2027-03-01"]["deposit"], "150.00")
+        self.assertEqual(rows["2027-04-01"]["deposit"], "150.00")
+        self.assertEqual(rows["2027-04-01"]["deposit_from_month"], "2027-03-01")
+
+    def test_later_plan_takes_over_from_manual(self):
+        self._fund()
+        line = self._deposit_line()
+        WishlistDeposit.objects.create(month="2027-01-01", amount="999")
+        BudgetItem.objects.create(
+            budget_plan=self._plan("2027-04-01"), subcategory=line, amount="300"
+        )
+        self._plan("2027-07-01")  # a plan without the deposit line
+        rows = self._rows()
+        self.assertEqual(rows["2026-12-01"]["deposit_source"], "none")
+        self.assertEqual(rows["2027-03-01"]["deposit"], "999.00")
+        self.assertEqual(rows["2027-04-01"]["deposit"], "300.00")
+        self.assertEqual(rows["2027-04-01"]["deposit_source"], "budget")
+        self.assertEqual(rows["2027-06-01"]["deposit"], "300.00")
+        self.assertEqual(rows["2027-07-01"]["deposit"], "0.00")
+        self.assertEqual(rows["2027-07-01"]["deposit_source"], "none")
+
+    def test_manual_entry_before_the_window_carries_in(self):
+        self._fund()
+        WishlistDeposit.objects.create(month="2026-09-01", amount="75")
+        rows = self._rows()
+        self.assertEqual(rows["2026-12-01"]["deposit"], "75.00")
+        self.assertEqual(rows["2026-12-01"]["deposit_from_month"], "2026-09-01")
+
+    def test_without_deposit_line_budget_is_ignored(self):
+        self._fund()
+        savings = Category.objects.create(name="Savings", kind=Category.Kind.EXPENSE)
+        other = Subcategory.objects.create(category=savings, name="Index fund")
+        BudgetItem.objects.create(
+            budget_plan=self._plan("2026-10-01"), subcategory=other, amount="400"
+        )
+        WishlistDeposit.objects.create(month="2027-02-01", amount="0")
+        rows = self._rows()
+        self.assertEqual(rows["2026-12-01"]["deposit_source"], "none")
+        # An explicit 0 is "manual", not "none".
+        self.assertEqual(rows["2027-02-01"]["deposit"], "0.00")
+        self.assertEqual(rows["2027-02-01"]["deposit_source"], "manual")

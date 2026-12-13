@@ -244,3 +244,119 @@ describe('TransactionForm', () => {
 		await expect.element(page.getByRole('option', { name: 'Archived' })).not.toBeInTheDocument();
 	});
 });
+
+describe('TransactionForm — wish payments', () => {
+	// Savings (2) funds the wishlist; Checking (1) does not.
+	const wishes = [
+		{ id: 5, name: 'Espresso', remaining: '1200.00', is_bought: false },
+		{ id: 6, name: 'Old gift', remaining: '0.00', is_bought: true }
+	];
+	const wishProps = { wishes, fundingAccountIds: [2] };
+
+	async function fillExpense(accountId: string, amount: string) {
+		await page.getByRole('textbox', { name: 'Amount' }).fill(amount);
+		await page.getByRole('combobox', { name: 'Account', exact: true }).selectOptions(accountId);
+		await page.getByRole('combobox', { name: 'Category', exact: true }).selectOptions('1');
+		await page.getByRole('combobox', { name: 'Subcategory' }).selectOptions('10');
+	}
+
+	it('offers open wishes only for funding accounts', async () => {
+		setup(wishProps);
+		await fillExpense('1', '10');
+		expect(page.getByRole('combobox', { name: 'Wish' }).elements()).toHaveLength(0);
+
+		await page.getByRole('combobox', { name: 'Account', exact: true }).selectOptions('2');
+		const wish = page.getByRole('combobox', { name: 'Wish' });
+		await expect.element(wish).toBeInTheDocument();
+		await expect
+			.element(page.getByRole('option', { name: 'Espresso — 1200.00 left' }))
+			.toBeInTheDocument();
+		expect(page.getByRole('option', { name: /Old gift/ }).elements()).toHaveLength(0);
+	});
+
+	it('sends a partial payment without marking the wish done', async () => {
+		const { onsubmit } = setup(wishProps);
+		await fillExpense('2', '500');
+		await page.getByRole('combobox', { name: 'Wish' }).selectOptions('5');
+		await expect.element(page.getByRole('checkbox', { name: /Wish is done/ })).not.toBeChecked();
+		await page.getByRole('button', { name: 'Save' }).click();
+		expect(onsubmit).toHaveBeenCalledWith(
+			expect.objectContaining({ source_account: 2, wishlist_item: 5, wish_done: false })
+		);
+	});
+
+	it('suggests done when the payment covers the remainder, and lets the user override', async () => {
+		const { onsubmit } = setup(wishProps);
+		await fillExpense('2', '1300');
+		await page.getByRole('combobox', { name: 'Wish' }).selectOptions('5');
+		const done = page.getByRole('checkbox', { name: /Wish is done/ });
+		await expect.element(done).toBeChecked();
+		await done.click();
+		await page.getByRole('button', { name: 'Save' }).click();
+		expect(onsubmit).toHaveBeenCalledWith(
+			expect.objectContaining({ wishlist_item: 5, wish_done: false })
+		);
+	});
+
+	it('drops the wish when the account changes to a non-funding one', async () => {
+		const { onsubmit } = setup(wishProps);
+		await fillExpense('2', '500');
+		await page.getByRole('combobox', { name: 'Wish' }).selectOptions('5');
+		await page.getByRole('combobox', { name: 'Account', exact: true }).selectOptions('1');
+		await page.getByRole('button', { name: 'Save' }).click();
+		const payload = onsubmit.mock.calls[0][0];
+		expect(payload.source_account).toBe(1);
+		expect(payload).not.toHaveProperty('wishlist_item');
+	});
+
+	it('hides the picker for a transfer between funding accounts', async () => {
+		setup({ wishes, fundingAccountIds: [1, 2] });
+		await page.getByRole('button', { name: 'Transfer' }).click();
+		await page.getByRole('combobox', { name: 'From account', exact: true }).selectOptions('1');
+		await page.getByRole('combobox', { name: 'To account', exact: true }).selectOptions('2');
+		expect(page.getByRole('combobox', { name: 'Wish' }).elements()).toHaveLength(0);
+	});
+
+	it('prefills from a wishlist preset', async () => {
+		const { onsubmit } = setup({
+			...wishProps,
+			preset: { wishlistItem: 5, accountId: 2, amount: 1200 }
+		});
+		await expect.element(page.getByRole('combobox', { name: 'Wish' })).toHaveValue('5');
+		await page.getByRole('combobox', { name: 'Category', exact: true }).selectOptions('1');
+		await page.getByRole('combobox', { name: 'Subcategory' }).selectOptions('10');
+		await page.getByRole('button', { name: 'Save' }).click();
+		expect(onsubmit).toHaveBeenCalledWith(
+			expect.objectContaining({
+				amount: '1200',
+				source_account: 2,
+				wishlist_item: 5,
+				wish_done: true
+			})
+		);
+	});
+
+	it('unlinks an edited payment when the wish is cleared', async () => {
+		const { onsubmit } = setup({
+			...wishProps,
+			initial: {
+				id: 9,
+				type: 'expense',
+				tx_date: '2026-11-02',
+				amount: '500.00',
+				comment: '',
+				source_account: { id: 2, name: 'Savings' },
+				destination_account: null,
+				subcategory: {
+					id: 10,
+					name: 'Groceries',
+					category: { id: 1, name: 'Food', kind: 'expense' }
+				},
+				wishlist_item: { id: 5, name: 'Espresso' }
+			}
+		});
+		await page.getByRole('combobox', { name: 'Wish' }).selectOptions('');
+		await page.getByRole('button', { name: 'Save' }).click();
+		expect(onsubmit).toHaveBeenCalledWith(expect.objectContaining({ wishlist_item: null }));
+	});
+});

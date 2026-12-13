@@ -5,6 +5,7 @@ import { ApiError } from '$lib/api/client';
 import BudgetPlanModal from './BudgetPlanModal.svelte';
 import * as budgetsApi from './api';
 import * as txApi from '$lib/transactions/api';
+import * as wishlistApi from '$lib/wishlist/api';
 import type { Category, Subcategory } from '$lib/transactions/types';
 import type { BudgetPlanDetail } from './types';
 
@@ -17,12 +18,16 @@ vi.mock('$lib/transactions/api', () => ({
 	fetchCategories: vi.fn(),
 	fetchSubcategories: vi.fn()
 }));
+vi.mock('$lib/wishlist/api', () => ({
+	fetchWishlistDepositSuggestion: vi.fn().mockResolvedValue(null)
+}));
 
 const createBudgetPlan = vi.mocked(budgetsApi.createBudgetPlan);
 const updateBudgetPlan = vi.mocked(budgetsApi.updateBudgetPlan);
 const deleteBudgetPlan = vi.mocked(budgetsApi.deleteBudgetPlan);
 const fetchCategories = vi.mocked(txApi.fetchCategories);
 const fetchSubcategories = vi.mocked(txApi.fetchSubcategories);
+const fetchWishlistDepositSuggestion = vi.mocked(wishlistApi.fetchWishlistDepositSuggestion);
 
 const categories: Category[] = [{ id: 3, name: 'Housing', kind: 'expense' }];
 const subcategories: Subcategory[] = [{ id: 6, name: 'Rent', category: 3 }];
@@ -143,5 +148,48 @@ describe('BudgetPlanModal', () => {
 			items: [{ subcategory: 6, amount: '1500' }]
 		});
 		expect(onsaved).toHaveBeenCalled();
+	});
+
+	it('prefills the wishlist deposit line of a new plan', async () => {
+		fetchWishlistDepositSuggestion.mockResolvedValueOnce({
+			subcategory: 6,
+			byMonth: { '2024-01': '420.00' }
+		});
+		render(BudgetPlanModal, {
+			open: true,
+			plan: null,
+			template: plan,
+			onclose: vi.fn(),
+			onsaved: vi.fn(),
+			ondeleted: vi.fn()
+		});
+
+		await expect
+			.element(page.getByRole('spinbutton', { name: 'Amount for Rent' }))
+			.toHaveValue(420);
+		await page.getByRole('button', { name: 'Save' }).click();
+		await vi.waitFor(() =>
+			expect(createBudgetPlan).toHaveBeenCalledWith({
+				month: '2024-01-01',
+				items: [{ subcategory: 6, amount: '420' }]
+			})
+		);
+	});
+
+	it('does not fetch the wishlist when editing a plan', async () => {
+		render(BudgetPlanModal, {
+			open: true,
+			plan,
+			onclose: vi.fn(),
+			onsaved: vi.fn(),
+			ondeleted: vi.fn()
+		});
+		await expect
+			.element(page.getByRole('dialog', { name: 'Edit budget plan' }))
+			.toBeInTheDocument();
+		await expect
+			.element(page.getByRole('spinbutton', { name: 'Amount for Rent' }))
+			.toHaveValue(1500);
+		expect(fetchWishlistDepositSuggestion).not.toHaveBeenCalled();
 	});
 });

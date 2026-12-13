@@ -2,6 +2,8 @@
 	import { ApiError } from '$lib/api/client';
 	import Modal from '$lib/components/Modal.svelte';
 	import { fetchCategories, fetchSubcategories } from '$lib/transactions/api';
+	import { fetchWishlistDepositSuggestion } from '$lib/wishlist/api';
+	import type { WishlistDepositSuggestion } from '$lib/wishlist/types';
 	import type { Category, Subcategory } from '$lib/transactions/types';
 	import BudgetPlanForm from './BudgetPlanForm.svelte';
 	import { createBudgetPlan, deleteBudgetPlan, updateBudgetPlan } from './api';
@@ -26,6 +28,8 @@
 	let categories = $state<Category[]>([]);
 	let subcategories = $state<Subcategory[]>([]);
 	let loaded = $state(false);
+	let wishlistDeposit = $state<WishlistDepositSuggestion | null>(null);
+	let suggestionReady = $state(false);
 	let submitting = $state(false);
 	let deleting = $state(false);
 	let error = $state('');
@@ -40,6 +44,16 @@
 	// Fetch the subcategory picker lazily the first time the modal is opened.
 	$effect(() => {
 		if (open && !loaded) loadOptions();
+	});
+
+	$effect(() => {
+		if (!open || plan) return;
+		suggestionReady = false;
+		fetchWishlistDepositSuggestion()
+			.then((s) => (wishlistDeposit = s))
+			// The prefill is a convenience; never block creating a plan on it.
+			.catch(() => (wishlistDeposit = null))
+			.finally(() => (suggestionReady = true));
 	});
 
 	async function loadOptions() {
@@ -84,12 +98,13 @@
 </script>
 
 <Modal {open} title={plan ? 'Edit budget plan' : 'New budget plan'} {onclose}>
-	{#if loaded}
+	{#if loaded && (plan || suggestionReady)}
 		<BudgetPlanForm
 			{categories}
 			{subcategories}
 			initial={plan}
 			template={plan ? null : template}
+			wishlistDeposit={plan ? null : wishlistDeposit}
 			{submitting}
 			{deleting}
 			{error}

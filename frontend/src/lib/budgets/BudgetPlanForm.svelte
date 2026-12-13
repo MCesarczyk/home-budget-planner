@@ -2,6 +2,7 @@
 	import { scrollFade } from '$lib/actions/scrollFade';
 	import { currentMonth, shiftMonth } from '$lib/transactions/helpers';
 	import type { Category, Subcategory } from '$lib/transactions/types';
+	import type { WishlistDepositSuggestion } from '$lib/wishlist/types';
 	import type { BudgetPlanDetail, BudgetPlanInput } from './types';
 
 	let {
@@ -9,6 +10,7 @@
 		subcategories,
 		initial = null,
 		template = null,
+		wishlistDeposit = null,
 		submitting = false,
 		deleting = false,
 		error = '',
@@ -20,6 +22,7 @@
 		subcategories: Subcategory[];
 		initial?: BudgetPlanDetail | null;
 		template?: BudgetPlanDetail | null;
+		wishlistDeposit?: WishlistDepositSuggestion | null;
 		submitting?: boolean;
 		deleting?: boolean;
 		error?: string;
@@ -63,6 +66,24 @@
 
 	let month = $state(seeded.month);
 	let selection = $state<Record<number, Line>>(seeded.selection);
+
+	let prefilled = $state<Line | null>(null);
+	let wishlistLine = $derived(wishlistDeposit?.subcategory ?? null);
+
+	function applyWishlistDeposit(forMonth: string) {
+		if (!wishlistDeposit || initial) return;
+		const line = selection[wishlistDeposit.subcategory];
+		if (!line) return;
+		if (prefilled && (line.included !== prefilled.included || line.amount !== prefilled.amount))
+			return;
+		const planned = wishlistDeposit.byMonth[forMonth];
+		if (planned === undefined) return;
+		const amount = Number(planned);
+		const next = { included: amount > 0, amount: amount > 0 ? amount : null };
+		selection[wishlistDeposit.subcategory] = next;
+		prefilled = { ...next };
+	}
+	applyWishlistDeposit(seeded.month);
 	let validationError = $state('');
 	let confirmingDelete = $state(false);
 
@@ -155,6 +176,12 @@
 						: 'text-slate-400 dark:text-slate-500'}"
 				>
 					{sub.name}
+					{#if sub.id === wishlistLine}
+						<span
+							class="ml-1 text-[10px] font-semibold tracking-wide text-slate-400 uppercase dark:text-slate-500"
+							title="Deposit line of the wishlist; prefilled from its schedule">wishlist</span
+						>
+					{/if}
 				</span>
 				<input
 					type="number"
@@ -195,7 +222,13 @@
 	>
 		<div>
 			<label class={labelClass} for="budget-month">Month</label>
-			<input id="budget-month" type="month" bind:value={month} class={fieldClass} />
+			<input
+				id="budget-month"
+				type="month"
+				bind:value={month}
+				onchange={() => applyWishlistDeposit(month)}
+				class={fieldClass}
+			/>
 		</div>
 
 		<div

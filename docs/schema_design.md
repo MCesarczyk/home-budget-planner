@@ -540,3 +540,142 @@ joins the plan to the **actual transactions in its month**:
   worth adding if the subcategory grain proves too fine in practice.
 - **Copy / carry-forward.** Seeding next month's plan from this month's is a UI/
   convenience concern, not modeled here.
+
+---
+
+# v5: Wishlist (irregular expenses fund)
+
+Status: **implemented.** New `wishlist` app (`Wishlist`, `WishlistItem`).
+- `GET/PATCH /api/v1/wishlist/` chooses the funding purpose and the deposit budget line.
+- `/api/v1/wishlist-items/` is CRUD for the items.
+- `PUT/DELETE /api/v1/wishlist/deposits/<YYYY-MM>/` sets a month's manual deposit.
+- `GET /api/v1/reports/wishlist/` returns the fund schedule.
+
+v5 brings the "irregular expenses fund" spreadsheet into the app. It is a list of
+small, dated goals spread over a year (a vet visit, a gadget, a course). Each one is
+a *need* or a *want*. They are paid out of one savings pot. The spreadsheet assumed a steady
+monthly deposit of the year's total divided by 12; the app instead takes each month's
+deposit from the budget, or from an amount entered for that month.
+
+## The core insight
+
+A purpose already models "money set aside in specific accounts". The wishlist does
+not need its own money container. It **borrows one purpose's accounts** for its
+balance and adds a *plan* on top: dated outflows plus planned monthly deposits.
+
+The link points from the wishlist to the purpose (a singleton settings row), not
+from the purpose to the wishlist. That leaves `wallets` unaware of the feature.
+
+**Time is not configurable.** The spreadsheet asks for a starting month. The app
+instead uses a **rolling 12-month window from the current calendar month**, using
+the same month grain and "now" anchor as budget plans (`current/progress`).
+
+## Proposed schema
+
+```mermaid
+erDiagram
+    purposes ||--o| wishlist : "funds"
+    subcategories ||--o| wishlist : "plans deposits"
+
+    wishlist {
+        int  id PK "always 1 (singleton)"
+        int  purpose_id FK "nullable, PROTECT"
+        int  deposit_subcategory_id FK "nullable, SET_NULL"
+    }
+
+    wishlist_deposits {
+        int      id PK
+        date     month UK "first day of the month"
+        numeric  amount "NUMERIC(12,2), >= 0"
+    }
+
+    wishlist_items {
+        int      id PK
+        varchar  name
+        date     month "first day of the month"
+        numeric  amount "NUMERIC(12,2), > 0"
+        varchar  kind "need | want"
+        varchar  note
+        bool     is_bought
+    }
+```
+
+- `wishlist.purpose_id` → purposes, `ON DELETE PROTECT`. The funding purpose cannot be
+  deleted while it is in use (409).
+- `wishlist.deposit_subcategory_id` → subcategories, `ON DELETE SET_NULL`. It marks the
+  budget line (an expense subcategory) that plans deposits into the fund.
+- `wishlist_deposits` holds manually entered deposits. Each applies from its month on,
+  until the next budget plan or entry. `amount >= 0` (DB check); 0 means "nothing this month".
+- `wishlist_items` stand alone. They are not tied to transactions. Marking an item as
+  bought is a manual flag. The real spending is whatever leaves the purpose's
+  accounts.
+
+## Constraints
+
+1. `wishlist_items.amount > 0` (DB check). The serializer also rejects non-positive
+   amounts.
+2. `month` is normalised to the first of the month (serializer), like budget plans.
+3. `Wishlist` is a singleton: `save()` forces `pk = 1`, and `Wishlist.load()`
+   does `get_or_create`.
+
+## The fund schedule
+
+The window is M0 (the current month) to M0+11.
+- **Totals** = need / want / total of items in the window, plus overdue items (see
+  below). The **monthly average** (total / 12) is shown as a reference for how much to
+  set aside; it is not the planned deposit.
+- **M0 is actual:**
+  - opening = the purpose's balance before M0. This uses `account_balances(before=…)`.
+  - deposit / withdrawn = this month's transactions into / out of the purpose's
+    accounts. Moves between those accounts are ignored.
+- **M1–M11 are planned:**
+  - opening = the previous closing.
+  - deposit = the most recent amount set on or before the month: either a budget
+    plan's amount for the deposit line, or a manually entered amount (which wins on
+    the same month). Months without their own inherit it. If nothing is set yet, or
+    the latest plan has no deposit line, it is 0, flagged "not planned".
+  - outflow = unbought items due that month.
+- **Bought items** are excluded from planned outflow, so they are never counted twice.
+  Their cost shows up in actual `withdrawn` once the money leaves the account.
+- **Overdue items** (unbought and dated before M0) roll into M0 and are flagged.
+- A negative closing balance is a projected shortfall, just as in the spreadsheet.
+
+## Wish payments
+
+Real spending is linked to wishes through **one nullable FK,
+`transactions.wishlist_item` → `wishlist_items`** (`related_name="payments"`).
+- One transaction pays at most one wish. A wish can have many payments.
+- Partial payments need nothing extra. "Paid so far" is a `SUM`.
+- The final price is simply what was paid, so it may differ from the estimate.
+- The transaction stays the single source of truth for money. The wish stays a plan.
+
+Design points:
+- **`ON DELETE SET NULL`.** Deleting a plan must never delete or block a real money
+  record. The payment just becomes unlinked.
+- **DB check `tx_wish_payment_has_source`.** A wish payment always has a
+  `source_account`.
+- **Funding-account rule (application level, cross-table).** This lives in
+  `wishlist/services.validate_wish_payment` and is called from the transaction
+  write serializer whenever the link or either leg is written.
+  - The source must be an account of the funding purpose.
+  - The destination (for transfers, e.g. paying a card) must not be one.
+  - Past payments stay valid if the funding purpose changes later.
+- **Done is decided per payment.** The write-only `wish_done` flag sets
+  `wishlist_items.is_bought` in the same DB transaction as the payment: `true` marks
+  it done, `false` reopens it, and omitting it leaves it alone. The flag can still be
+  toggled from the wishlist.
+- **Dependency direction.** `transactions` references `wishlist` (the FK plus one
+  service call). The wishlist rules stay in the wishlist app.
+
+Effect on the schedule:
+- Planned outflow uses each open wish's **remaining** amount (`max(amount − paid, 0)`),
+  because the payments are already in the actual balance.
+- Totals use the **effective cost**: what was paid once a wish is done, otherwise
+  the estimate (or more, if already overpaid).
+
+## Deferred (not in v5)
+
+- **Overriding the deposit per month.** The planned deposit is always the flat
+  average. The spreadsheet allowed editing it month by month.
+- **Multiple wishlists.** One wishlist, funded by one purpose, matches the single-user
+  scope.
