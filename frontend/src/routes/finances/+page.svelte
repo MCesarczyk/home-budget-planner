@@ -85,11 +85,13 @@
 <svelte:head><title>Finances</title></svelte:head>
 
 <main class="min-h-[calc(100vh-3.5rem)] bg-slate-50 p-4 dark:bg-slate-950">
-	<div class="mx-auto max-w-2xl">
-		<div class="space-y-4">
+	<div class="mx-auto max-w-2xl lg:max-w-6xl">
+		<div class="grid gap-4 lg:grid-cols-2 lg:items-start">
 			<NetWorthSummary report={netWorth} loading={nwLoading} error={nwError} {purposeByAccount} />
-			<CashflowChart report={cashflow} loading={cfLoading} error={cfError} />
-			<PurposesSummary report={purposes} loading={pLoading} error={pError} />
+			<div class="space-y-4">
+				<CashflowChart report={cashflow} loading={cfLoading} error={cfError} />
+				<PurposesSummary report={purposes} loading={pLoading} error={pError} />
+			</div>
 		</div>
 	</div>
 </main>
