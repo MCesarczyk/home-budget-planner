@@ -19,6 +19,9 @@ vi.mock('$lib/budgets/api', () => ({
 	updateBudgetPlan: vi.fn(),
 	deleteBudgetPlan: vi.fn()
 }));
+vi.mock('$lib/wishlist/api', () => ({
+	fetchWishlistDepositSuggestion: vi.fn().mockResolvedValue(null)
+}));
 // The plan modal loads the subcategory picker when opened.
 vi.mock('$lib/transactions/api', () => ({
 	fetchCategories: vi.fn().mockResolvedValue([]),

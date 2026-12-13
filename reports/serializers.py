@@ -173,6 +173,7 @@ class WishlistMonthSerializer(serializers.Serializer):
     # month. Differs from `month` when the amount is inherited; null for
     # "actual" and "none".
     deposit_from_month = serializers.DateField(allow_null=True)
+    planned_deposit = serializers.DecimalField(**_MONEY, allow_null=True)
 
 
 class WishlistReportItemSerializer(serializers.Serializer):

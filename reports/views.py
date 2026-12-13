@@ -478,7 +478,7 @@ class WishlistReportView(APIView):
         totals["total"] = totals["need"] + totals["want"]
         average = {k: (v / 12).quantize(CENT) for k, v in totals.items()}
 
-        planned_deposits = self._planned_deposits(wishlist, m1, end)
+        planned_deposits = self._planned_deposits(wishlist, m0, end)
 
         months = []
         balance = opening
@@ -486,10 +486,11 @@ class WishlistReportView(APIView):
             month = _add_months(m0, i)
             due = planned.get(month, {"need": ZERO, "want": ZERO})
             is_actual = i == 0
+            planned_amount, source, from_month = planned_deposits[month]
+            planned_deposit = None if source == "none" else planned_amount
+            month_deposit = planned_amount
             if is_actual:
                 month_deposit, source, from_month = deposit, "actual", None
-            else:
-                month_deposit, source, from_month = planned_deposits[month]
             outflow = due["need"] + due["want"] + (withdrawn if is_actual else ZERO)
             closing = balance + month_deposit - outflow
             months.append(
@@ -505,6 +506,7 @@ class WishlistReportView(APIView):
                     "is_actual": is_actual,
                     "deposit_source": source,
                     "deposit_from_month": from_month,
+                    "planned_deposit": planned_deposit,
                 }
             )
             balance = closing

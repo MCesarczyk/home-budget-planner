@@ -1,5 +1,11 @@
 import { apiJson } from '../api/client';
-import type { WishlistItem, WishlistItemInput, WishlistReport, WishlistSettings } from './types';
+import type {
+	WishlistDepositSuggestion,
+	WishlistItem,
+	WishlistItemInput,
+	WishlistReport,
+	WishlistSettings
+} from './types';
 
 // The rolling 12-month fund schedule plus the items in (or overdue before) it.
 export function fetchWishlistReport(): Promise<WishlistReport> {
@@ -62,4 +68,15 @@ export function updateWishlistItem(
 
 export function deleteWishlistItem(id: number): Promise<void> {
 	return apiJson<void>(`/wishlist-items/${id}/`, { method: 'DELETE' });
+}
+
+export async function fetchWishlistDepositSuggestion(): Promise<WishlistDepositSuggestion | null> {
+	const [settings, report] = await Promise.all([fetchWishlistSettings(), fetchWishlistReport()]);
+	const line = settings.deposit_subcategory;
+	if (!line) return null;
+	const byMonth: Record<string, string> = {};
+	for (const row of report.months) {
+		if (row.planned_deposit !== null) byMonth[row.month.slice(0, 7)] = row.planned_deposit;
+	}
+	return { subcategory: line.id, byMonth };
 }

@@ -48,6 +48,12 @@ export interface WishlistMonth {
 	// When the deposit was set (a plan's or an entry's month); differs from
 	// `month` when inherited. Null for "actual" and "none".
 	deposit_from_month: string | null;
+	planned_deposit: string | null;
+}
+
+export interface WishlistDepositSuggestion {
+	subcategory: number;
+	byMonth: Record<string, string>;
 }
 
 export interface WishlistReportItem extends WishlistItem {

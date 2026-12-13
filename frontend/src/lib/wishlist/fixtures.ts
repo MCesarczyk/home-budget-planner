@@ -19,7 +19,8 @@ function month(
 		closing,
 		is_actual: source === 'actual',
 		deposit_source: source,
-		deposit_from_month: source === 'actual' || source === 'none' ? null : fromMonth
+		deposit_from_month: source === 'actual' || source === 'none' ? null : fromMonth,
+		planned_deposit: source === 'none' || source === 'actual' ? null : deposit
 	};
 }
 

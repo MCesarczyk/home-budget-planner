@@ -477,6 +477,9 @@ parameter.
     - `"manual"`: an amount entered for a month (`/api/v1/wishlist/deposits/`). On the
       same month it wins over a plan.
     - `"none"`: nothing set yet, or the latest plan has no deposit line, so `0.00`.
+  - `planned_deposit` is what this rule plans for the month, also for the current
+    month (whose `deposit` is actual); `null` when nothing is planned. The frontend
+    uses it to prefill the wishlist line of a new budget plan.
   - Example: a plan in October with the line at 400, an entry of 999 in January and a
     plan in April with 300 give Nov–Dec 400, Jan–Mar 999, and April on 300.
   - The current month has `deposit_source: "actual"`.
@@ -504,10 +507,10 @@ parameter.
   "months": [
     { "month": "2026-11-01", "opening": "1500.00", "deposit": "300.00", "withdrawn": "100.00",
       "need": "0.00", "want": "0.00", "outflow": "100.00", "closing": "1700.00", "is_actual": true,
-      "deposit_source": "actual", "deposit_from_month": null },
+      "deposit_source": "actual", "deposit_from_month": null, "planned_deposit": "1300.00" },
     { "month": "2026-12-01", "opening": "1700.00", "deposit": "1300.00", "withdrawn": "0.00",
       "need": "12000.00", "want": "0.00", "outflow": "12000.00", "closing": "-9000.00", "is_actual": false,
-      "deposit_source": "budget", "deposit_from_month": "2026-10-01" }
+      "deposit_source": "budget", "deposit_from_month": "2026-10-01", "planned_deposit": "1300.00" }
   ],
   "items": [
     { "id": 1, "name": "Orthodontist", "month": "2026-12-01", "amount": "12000.00",

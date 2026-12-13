@@ -466,6 +466,17 @@ class WishlistReportTests(APITestCase):
         row = self._get()["months"][0]
         self.assertEqual(row["deposit_source"], "actual")
         self.assertIsNone(row["deposit_from_month"])
+        self.assertIsNone(row["planned_deposit"])
+
+    def test_planned_deposit_includes_current_month(self):
+        self._fund()
+        WishlistDeposit.objects.create(month="2026-10-01", amount="250")
+        rows = self._get()["months"]
+        # The current month keeps its actual deposit but reports the plan.
+        self.assertEqual(rows[0]["deposit"], "300.00")
+        self.assertEqual(rows[0]["planned_deposit"], "250.00")
+        self.assertEqual(rows[1]["deposit"], "250.00")
+        self.assertEqual(rows[1]["planned_deposit"], "250.00")
 
     def test_budget_plan_in_effect_sets_deposit(self):
         self._fund()
