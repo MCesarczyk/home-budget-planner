@@ -24,6 +24,7 @@
 	import { fetchCategories, fetchSubcategories } from '$lib/transactions/api';
 	import type { Category, Subcategory } from '$lib/transactions/types';
 	import WishlistSchedule from '$lib/wishlist/WishlistSchedule.svelte';
+	import WishlistChart from '$lib/wishlist/WishlistChart.svelte';
 	import WishlistItems from '$lib/wishlist/WishlistItems.svelte';
 	import WishlistItemModal from '$lib/wishlist/WishlistItemModal.svelte';
 	import TransactionModal from '$lib/transactions/TransactionModal.svelte';
@@ -164,7 +165,7 @@
 <svelte:head><title>Wishlist</title></svelte:head>
 
 <main class="min-h-[calc(100vh-3.5rem)] bg-slate-50 p-4 dark:bg-slate-950">
-	<div class="mx-auto max-w-2xl">
+	<div class="mx-auto max-w-2xl lg:max-w-6xl">
 		<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
 			<h1 class="text-lg font-semibold text-slate-900 dark:text-slate-100">Wishlist</h1>
 			<div class="flex flex-wrap items-center gap-2">
@@ -230,8 +231,11 @@
 			</p>
 		{/if}
 
-		<div class="space-y-4">
-			<WishlistSchedule {report} {loading} {error} ondeposit={saveDeposit} />
+		<div class="grid gap-4 lg:grid-cols-2 lg:items-start">
+			<div class="space-y-4">
+				<WishlistSchedule {report} {loading} {error} ondeposit={saveDeposit} />
+				<WishlistChart {report} {loading} {error} />
+			</div>
 			<WishlistItems
 				{report}
 				{loading}
