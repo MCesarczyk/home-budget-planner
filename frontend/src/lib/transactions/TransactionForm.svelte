@@ -48,7 +48,7 @@
 		if (preset) {
 			return {
 				type: 'expense' as TransactionType,
-				amount: preset.amount,
+				amount: preset.amount != null ? String(preset.amount) : '',
 				txDate: today(),
 				comment: '',
 				accountId: preset.accountId ? String(preset.accountId) : '',
@@ -56,6 +56,7 @@
 				destinationId: '',
 				categoryId: '',
 				subcategoryId: '',
+				netWorthOnly: false,
 				wishId: String(preset.wishlistItem)
 			};
 		}
@@ -69,7 +70,7 @@
 			destinationId: initial?.destination_account ? String(initial.destination_account.id) : '',
 			categoryId: initial?.subcategory ? String(initial.subcategory.category.id) : '',
 			subcategoryId: initial?.subcategory ? String(initial.subcategory.id) : '',
-			netWorthOnly: initial?.affects_cashflow === false
+			netWorthOnly: initial?.affects_cashflow === false,
 			wishId: initial?.wishlist_item ? String(initial.wishlist_item.id) : ''
 		};
 	}
@@ -131,7 +132,7 @@
 		if (selectedWish.remaining === null) return false;
 		let left = Number(selectedWish.remaining);
 		if (initial?.wishlist_item?.id === selectedWish.id) left += Number(initial.amount);
-		return Number(amount ?? 0) >= left;
+		return (amountValue ?? 0) >= left;
 	});
 	let wishDone = $derived(wishDoneTouched ? wishDoneChoice : suggestedDone);
 

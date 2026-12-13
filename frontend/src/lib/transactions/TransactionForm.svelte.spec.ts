@@ -254,7 +254,7 @@ describe('TransactionForm — wish payments', () => {
 	const wishProps = { wishes, fundingAccountIds: [2] };
 
 	async function fillExpense(accountId: string, amount: string) {
-		await page.getByRole('spinbutton', { name: 'Amount' }).fill(amount);
+		await page.getByRole('textbox', { name: 'Amount' }).fill(amount);
 		await page.getByRole('combobox', { name: 'Account', exact: true }).selectOptions(accountId);
 		await page.getByRole('combobox', { name: 'Category', exact: true }).selectOptions('1');
 		await page.getByRole('combobox', { name: 'Subcategory' }).selectOptions('10');
