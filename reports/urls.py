@@ -3,6 +3,7 @@ from django.urls import path
 from .views import (
     CashflowView,
     NetWorthView,
+    PurposesHistoryView,
     PurposesView,
     SpendingDailyView,
     SpendingMonthlyView,
@@ -25,5 +26,10 @@ urlpatterns = [
     ),
     path("cashflow/", CashflowView.as_view(), name="report-cashflow"),
     path("purposes/", PurposesView.as_view(), name="report-purposes"),
+    path(
+        "purposes/history/",
+        PurposesHistoryView.as_view(),
+        name="report-purposes-history",
+    ),
     path("wishlist/", WishlistReportView.as_view(), name="report-wishlist"),
 ]

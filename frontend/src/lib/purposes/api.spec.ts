@@ -5,6 +5,7 @@ import {
 	deletePurpose,
 	fetchPurposeList,
 	fetchPurposes,
+	fetchPurposesHistory,
 	updatePurpose
 } from './api';
 import type { Purpose, PurposeInput, PurposesReport } from './types';
@@ -14,6 +15,14 @@ vi.mock('../api/client', () => ({ apiJson: vi.fn() }));
 const apiJson = vi.mocked(client.apiJson);
 
 beforeEach(() => vi.clearAllMocks());
+
+describe('fetchPurposesHistory', () => {
+	it('GETs the purposes history endpoint', async () => {
+		apiJson.mockResolvedValue({ months: [], purposes: [] });
+		await fetchPurposesHistory();
+		expect(apiJson).toHaveBeenCalledWith('/reports/purposes/history/');
+	});
+});
 
 describe('fetchPurposes', () => {
 	it('GETs the purposes report endpoint', async () => {

@@ -136,6 +136,20 @@ class PurposesReportSerializer(serializers.Serializer):
     purposes = PurposeProgressSerializer(many=True)
 
 
+class PurposeHistorySerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+    target_amount = serializers.DecimalField(allow_null=True, **_MONEY)
+    balances = serializers.ListField(child=serializers.DecimalField(**_MONEY))
+
+
+class PurposesHistoryReportSerializer(serializers.Serializer):
+    date_from = serializers.DateField(allow_null=True)
+    date_to = serializers.DateField(allow_null=True)
+    months = serializers.ListField(child=serializers.CharField())  # "YYYY-MM"
+    purposes = PurposeHistorySerializer(many=True)
+
+
 # --- Wishlist fund schedule --------------------------------------------------
 class WishlistPurposeSerializer(serializers.Serializer):
     id = serializers.IntegerField()

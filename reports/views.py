@@ -1,7 +1,7 @@
 from datetime import date
 from decimal import Decimal
 
-from django.db.models import Count, DecimalField, Q, Sum
+from django.db.models import Count, DecimalField, Min, Q, Sum
 from django.db.models.functions import Coalesce, TruncDay, TruncMonth
 from django.utils import timezone
 from django.utils.dateparse import parse_date
@@ -22,6 +22,7 @@ from wishlist.models import Wishlist, WishlistDeposit, WishlistItem
 from .serializers import (
     CashflowReportSerializer,
     NetWorthSerializer,
+    PurposesHistoryReportSerializer,
     PurposesReportSerializer,
     SpendingDailyReportSerializer,
     SpendingMonthlyReportSerializer,
@@ -358,6 +359,88 @@ class PurposesView(APIView):
                 }
             )
         return Response(PurposesReportSerializer({"purposes": purposes}).data)
+
+
+class PurposesHistoryView(APIView):
+    """Each purpose's balance (Σ balances of its accounts) at the end of every
+    month, for charting how purposes change over time.
+
+    Months run without gaps from date_from's month (default: the month of the
+    earliest transaction) through date_to's month (default: the current
+    month). Balances are full balances, not changes within the range, so the
+    first month includes opening balances and everything before it. Accounts
+    are grouped by the purpose they have today — reassignments are not
+    tracked, so a moved account's whole history follows its current purpose.
+    Transfers between accounts of the same purpose cancel out. Purposes with
+    no accounts are omitted."""
+
+    @extend_schema(parameters=_DATE_PARAMS, responses=PurposesHistoryReportSerializer)
+    def get(self, request):
+        date_from, date_to = _date_bounds(request)
+        acc_purpose = dict(
+            Account.objects.filter(purpose__isnull=False).values_list(
+                "id", "purpose_id"
+            )
+        )
+        purposes = list(
+            Purpose.objects.filter(id__in=set(acc_purpose.values())).order_by("id")
+        )
+
+        if date_from:
+            start = date_from.replace(day=1)
+        else:
+            first = Transaction.objects.aggregate(d=Min("tx_date"))["d"]
+            start = first.replace(day=1) if first else None
+        end = (date_to or timezone.localdate()).replace(day=1)
+
+        months = []
+        if start is not None and start <= end:
+            m = start
+            while m <= end:
+                months.append(m)
+                m = _add_months(m, 1)
+
+        running = {p.id: ZERO for p in purposes}
+        series = {p.id: [] for p in purposes}
+        if months:
+            for acc_id, bal in account_balances(before=start).items():
+                if acc_id in acc_purpose:
+                    running[acc_purpose[acc_id]] += bal
+
+            delta = {}
+            txs = Transaction.objects.filter(
+                tx_date__gte=start, tx_date__lt=_add_months(end, 1)
+            ).annotate(month=TruncMonth("tx_date"))
+            for leg, sign in (("destination_account", 1), ("source_account", -1)):
+                rows = (
+                    txs.filter(**{f"{leg}__in": list(acc_purpose)})
+                    .values("month", leg)
+                    .annotate(s=Sum("amount"))
+                )
+                for r in rows:
+                    key = (r["month"], acc_purpose[r[leg]])
+                    delta[key] = delta.get(key, ZERO) + sign * r["s"]
+
+            for month in months:
+                for p in purposes:
+                    running[p.id] += delta.get((month, p.id), ZERO)
+                    series[p.id].append(running[p.id])
+
+        data = {
+            "date_from": date_from,
+            "date_to": date_to,
+            "months": [m.strftime("%Y-%m") for m in months],
+            "purposes": [
+                {
+                    "id": p.id,
+                    "name": p.name,
+                    "target_amount": p.target_amount,
+                    "balances": series[p.id],
+                }
+                for p in purposes
+            ],
+        }
+        return Response(PurposesHistoryReportSerializer(data).data)
 
 
 def _add_months(month, n):
