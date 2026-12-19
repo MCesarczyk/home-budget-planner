@@ -94,7 +94,29 @@ describe('wishlist page', () => {
 		await expect.element(page.getByText('Fund schedule')).toBeInTheDocument();
 		await expect.element(page.getByText('Orthodontist')).toBeInTheDocument();
 		await expect.element(page.getByText('Funded by')).toBeInTheDocument();
-		await expect.element(page.getByRole('combobox', { name: 'Funding purpose' })).toHaveValue('7');
+	});
+
+	it('keeps the settings dropdowns in a modal behind the settings button', async () => {
+		render(Page);
+		await expect.element(page.getByText('Orthodontist')).toBeInTheDocument();
+		await expect
+			.element(page.getByRole('combobox', { name: 'Funding purpose' }))
+			.not.toBeInTheDocument();
+		await expect
+			.element(page.getByRole('combobox', { name: 'Deposit budget line' }))
+			.not.toBeInTheDocument();
+
+		await page.getByRole('button', { name: 'Wishlist settings' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Wishlist settings' });
+		await expect
+			.element(dialog.getByRole('combobox', { name: 'Funding purpose' }))
+			.toHaveValue('7');
+		await expect
+			.element(dialog.getByRole('combobox', { name: 'Deposit budget line' }))
+			.toBeInTheDocument();
+
+		await page.getByRole('button', { name: 'Close dialog' }).click();
+		await expect.element(dialog).not.toBeInTheDocument();
 	});
 
 	it('prompts to choose a purpose when none funds the wishlist', async () => {
@@ -108,6 +130,7 @@ describe('wishlist page', () => {
 	it('switches the funding purpose and reloads', async () => {
 		render(Page);
 		await expect.element(page.getByText('Orthodontist')).toBeInTheDocument();
+		await page.getByRole('button', { name: 'Wishlist settings' }).click();
 		await page.getByRole('combobox', { name: 'Funding purpose' }).selectOptions('Vacation');
 		await vi.waitFor(() => expect(setWishlistPurpose).toHaveBeenCalledWith(8));
 		await vi.waitFor(() => expect(fetchWishlistReport).toHaveBeenCalledTimes(2));
@@ -115,6 +138,7 @@ describe('wishlist page', () => {
 
 	it('offers only expense subcategories as the deposit budget line and saves it', async () => {
 		render(Page);
+		await page.getByRole('button', { name: 'Wishlist settings' }).click();
 		const select = page.getByRole('combobox', { name: 'Deposit budget line' });
 		await expect.element(select.getByRole('option', { name: 'Wishlist' })).toBeInTheDocument();
 		await expect.element(select.getByRole('option', { name: 'Paycheck' })).not.toBeInTheDocument();
