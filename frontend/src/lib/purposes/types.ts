@@ -44,4 +44,11 @@ export interface PurposesHistoryReport {
 	date_to: string | null;
 	months: string[];
 	purposes: PurposeHistory[];
+	liabilities: LiabilityHistory[];
+}
+
+export interface LiabilityHistory {
+	id: number; // the liability account
+	name: string;
+	balances: string[];
 }

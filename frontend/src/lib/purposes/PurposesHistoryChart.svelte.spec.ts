@@ -16,80 +16,103 @@ const report: PurposesHistoryReport = {
 			balances: ['1000.00', '1500.00', '2000.00']
 		},
 		{ id: 4, name: 'Vacation', target_amount: null, balances: ['300.00', '0.00', '250.00'] }
-	]
+	],
+	liabilities: [{ id: 9, name: 'Car loan', balances: ['-2000.00', '-1500.00', '-1000.00'] }]
 };
 
-function purposes(n: number): PurposesHistoryReport {
-	return {
-		...report,
-		purposes: Array.from({ length: n }, (_, i) => ({
+const props = (overrides: Partial<PurposesHistoryReport> = {}) => ({
+	report: { ...report, ...overrides },
+	loading: false,
+	error: ''
+});
+
+function lines(container: HTMLElement) {
+	return [...container.querySelectorAll<SVGPathElement>('[data-testid="series-line"]')];
+}
+
+describe('PurposesHistoryChart', () => {
+	it('draws a line per purpose and liability, grouped in the legend', async () => {
+		const { container } = render(PurposesHistoryChart, props());
+		const legend = page.getByTestId('chart-legend');
+		await expect.element(legend).toHaveTextContent(/Purposes.*Emergency Fund.*Vacation/);
+		await expect.element(legend).toHaveTextContent(/Liabilities.*Car loan/);
+		await expect.element(page.getByText('Jan 26', { exact: true })).toBeInTheDocument();
+		expect(lines(container).map((l) => l.dataset.kind)).toEqual([
+			'purpose',
+			'purpose',
+			'liability'
+		]);
+	});
+
+	it('dashes liabilities and keeps purposes solid', async () => {
+		const { container } = render(PurposesHistoryChart, props());
+		const [fund, , loan] = lines(container);
+		expect(fund.getAttribute('stroke-dasharray')).toBeNull();
+		expect(loan.getAttribute('stroke-dasharray')).toBe('6 4');
+	});
+
+	it('hides and shows any series from the legend', async () => {
+		const { container } = render(PurposesHistoryChart, props());
+		const loan = page.getByRole('button', { name: 'Car loan' });
+		await loan.click();
+		await expect.element(loan).toHaveAttribute('aria-pressed', 'false');
+		expect(lines(container).map((l) => l.dataset.kind)).toEqual(['purpose', 'purpose']);
+		await page.getByRole('button', { name: 'Vacation' }).click();
+		expect(lines(container)).toHaveLength(1);
+		await loan.click();
+		expect(lines(container)).toHaveLength(2);
+	});
+
+	it('hides and shows everything at once', async () => {
+		const { container } = render(PurposesHistoryChart, props());
+		const showAll = page.getByRole('button', { name: 'Show all' });
+		await expect.element(showAll).toBeDisabled();
+		await page.getByRole('button', { name: 'Hide all' }).click();
+		await expect.element(page.getByText('Everything is hidden')).toBeInTheDocument();
+		expect(lines(container)).toHaveLength(0);
+		await showAll.click();
+		expect(lines(container)).toHaveLength(3);
+	});
+
+	it('keeps each series colour when another is hidden', async () => {
+		const { container } = render(PurposesHistoryChart, props());
+		const style = () => lines(container).map((l) => l.getAttribute('style'));
+		const [, vacation, loan] = style();
+		await page.getByRole('button', { name: 'Emergency Fund' }).click();
+		expect(style()).toEqual([vacation, loan]);
+	});
+
+	it('gives every purpose its own toggle, even past the eighth colour', async () => {
+		const many = Array.from({ length: 10 }, (_, i) => ({
 			id: i + 1,
 			name: `P${i + 1}`,
 			target_amount: null,
 			balances: ['10.00', '20.00', '30.00']
-		}))
-	};
-}
-
-describe('PurposesHistoryChart', () => {
-	it('draws a line per purpose with a legend and month labels', async () => {
-		const { container } = render(PurposesHistoryChart, { report, loading: false, error: '' });
-		await expect.element(page.getByRole('button', { name: 'Emergency Fund' })).toBeInTheDocument();
-		await expect.element(page.getByRole('button', { name: 'Vacation' })).toBeInTheDocument();
-		await expect.element(page.getByText('Jan 26', { exact: true })).toBeInTheDocument();
-		expect(container.querySelectorAll('[data-testid="purpose-line"]')).toHaveLength(2);
+		}));
+		const { container } = render(PurposesHistoryChart, props({ purposes: many }));
+		await expect.element(page.getByRole('button', { name: 'P10' })).toBeInTheDocument();
+		const purposeLines = lines(container).filter((l) => l.dataset.kind === 'purpose');
+		expect(purposeLines).toHaveLength(10);
+		// The ninth repeats the first hue, told apart by its line pattern.
+		expect(purposeLines[8].getAttribute('style')).toBe(purposeLines[0].getAttribute('style'));
+		expect(purposeLines[8].getAttribute('stroke-dasharray')).toBe('1 4');
 	});
 
-	it('hides and shows a purpose from the legend', async () => {
-		const { container } = render(PurposesHistoryChart, { report, loading: false, error: '' });
-		const toggle = page.getByRole('button', { name: 'Vacation' });
-		await toggle.click();
-		await expect.element(toggle).toHaveAttribute('aria-pressed', 'false');
-		expect(container.querySelectorAll('[data-testid="purpose-line"]')).toHaveLength(1);
-		await toggle.click();
-		expect(container.querySelectorAll('[data-testid="purpose-line"]')).toHaveLength(2);
-	});
-
-	it('keeps each purpose colour when another is hidden', async () => {
-		const { container } = render(PurposesHistoryChart, { report, loading: false, error: '' });
-		const lines = () =>
-			[...container.querySelectorAll<SVGPathElement>('[data-testid="purpose-line"]')].map((l) =>
-				l.getAttribute('style')
-			);
-		const [, vacationStyle] = lines();
-		await page.getByRole('button', { name: 'Emergency Fund' }).click();
-		expect(lines()).toEqual([vacationStyle]);
-	});
-
-	it('lists every visible purpose for the hovered month', async () => {
-		const { container } = render(PurposesHistoryChart, { report, loading: false, error: '' });
-		const hits = container.querySelectorAll('[data-testid="chart-hit"]');
-		hits[1].dispatchEvent(new PointerEvent('pointerenter'));
+	it('lists every visible series for the hovered month', async () => {
+		const { container } = render(PurposesHistoryChart, props());
+		container
+			.querySelectorAll('[data-testid="chart-hit"]')[1]
+			.dispatchEvent(new PointerEvent('pointerenter'));
 		const tip = page.getByRole('tooltip');
 		await expect.element(tip).toHaveTextContent('Feb 26');
 		await expect.element(tip).toHaveTextContent('Emergency Fund1500.00');
 		await expect.element(tip).toHaveTextContent('Vacation0.00');
-	});
-
-	it('folds purposes past the eighth colour into Other', async () => {
-		const { container } = render(PurposesHistoryChart, {
-			report: purposes(10),
-			loading: false,
-			error: ''
-		});
-		await expect.element(page.getByRole('button', { name: 'P7', exact: true })).toBeInTheDocument();
-		await expect.element(page.getByRole('button', { name: 'Other (3)' })).toBeInTheDocument();
-		expect(page.getByRole('button', { name: 'P8', exact: true }).elements()).toHaveLength(0);
-		expect(container.querySelectorAll('[data-testid="purpose-line"]')).toHaveLength(8);
+		await expect.element(tip).toHaveTextContent('Car loan-1500.00');
 	});
 
 	it('renders the empty state when there is no history', async () => {
-		render(PurposesHistoryChart, {
-			report: { ...report, months: [] },
-			loading: false,
-			error: ''
-		});
-		await expect.element(page.getByText('No purpose history yet.')).toBeInTheDocument();
+		render(PurposesHistoryChart, props({ months: [] }));
+		await expect.element(page.getByText('No history yet.')).toBeInTheDocument();
 	});
 
 	it('shows the error message', async () => {

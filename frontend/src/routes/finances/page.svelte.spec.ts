@@ -47,7 +47,8 @@ const history: PurposesHistoryReport = {
 	date_from: null,
 	date_to: null,
 	months: ['2025-12'],
-	purposes: [{ id: 4, name: 'Vacation', target_amount: null, balances: ['800.00'] }]
+	purposes: [{ id: 4, name: 'Vacation', target_amount: null, balances: ['800.00'] }],
+	liabilities: [{ id: 9, name: 'Car loan', balances: ['-1500.00'] }]
 };
 
 const cashflow: CashflowReport = {
@@ -79,8 +80,9 @@ describe('finances page', () => {
 		await expect.element(page.getByText('Cash flow')).toBeInTheDocument();
 		await expect.element(page.getByText('Jan 26', { exact: true })).toBeInTheDocument();
 		await expect.element(page.getByText('Emergency Fund')).toBeInTheDocument();
-		await expect.element(page.getByText('Purposes over time')).toBeInTheDocument();
+		await expect.element(page.getByText('Purposes & liabilities over time')).toBeInTheDocument();
 		await expect.element(page.getByRole('button', { name: 'Vacation' })).toBeInTheDocument();
+		await expect.element(page.getByRole('button', { name: 'Car loan' })).toBeInTheDocument();
 		expect(fetchNetWorth).toHaveBeenCalled();
 		expect(fetchPurposes).toHaveBeenCalled();
 		expect(fetchCashflow).toHaveBeenCalled();

@@ -18,8 +18,6 @@ class AccountBalanceSerializer(serializers.Serializer):
 class NetWorthSerializer(serializers.Serializer):
     assets = AccountBalanceSerializer(many=True)
     total_assets = serializers.DecimalField(**_MONEY)
-    # Liability balances are negative; total_liabilities is their signed sum, so
-    # net_worth = total_assets + total_liabilities.
     liabilities = AccountBalanceSerializer(many=True)
     total_liabilities = serializers.DecimalField(**_MONEY)
     net_worth = serializers.DecimalField(**_MONEY)
@@ -74,7 +72,6 @@ class SpendingMonthSerializer(serializers.Serializer):
 class SpendingMonthlyReportSerializer(serializers.Serializer):
     date_from = serializers.DateField(allow_null=True)
     date_to = serializers.DateField(allow_null=True)
-    # Every category in the range, largest total first.
     categories = SpendingMonthlyCategorySerializer(many=True)
     months = SpendingMonthSerializer(many=True)
 
@@ -89,7 +86,6 @@ class SpendingDaySerializer(serializers.Serializer):
 class SpendingDailyReportSerializer(serializers.Serializer):
     date_from = serializers.DateField(allow_null=True)
     date_to = serializers.DateField(allow_null=True)
-    # Every category in the range, largest total first.
     categories = SpendingMonthlyCategorySerializer(many=True)
     days = SpendingDaySerializer(many=True)
 
@@ -127,7 +123,6 @@ class PurposeProgressSerializer(serializers.Serializer):
     name = serializers.CharField()
     target_amount = serializers.DecimalField(allow_null=True, **_MONEY)
     current_amount = serializers.DecimalField(**_MONEY)
-    # current / target, or null when the purpose has no target.
     progress = serializers.FloatField(allow_null=True)
     accounts = PurposeAccountSerializer(many=True)
 
@@ -143,11 +138,18 @@ class PurposeHistorySerializer(serializers.Serializer):
     balances = serializers.ListField(child=serializers.DecimalField(**_MONEY))
 
 
+class LiabilityHistorySerializer(serializers.Serializer):
+    id = serializers.IntegerField()  # the liability account
+    name = serializers.CharField()
+    balances = serializers.ListField(child=serializers.DecimalField(**_MONEY))
+
+
 class PurposesHistoryReportSerializer(serializers.Serializer):
     date_from = serializers.DateField(allow_null=True)
     date_to = serializers.DateField(allow_null=True)
     months = serializers.ListField(child=serializers.CharField())  # "YYYY-MM"
     purposes = PurposeHistorySerializer(many=True)
+    liabilities = LiabilityHistorySerializer(many=True)
 
 
 # --- Wishlist fund schedule --------------------------------------------------
@@ -155,7 +157,6 @@ class WishlistPurposeSerializer(serializers.Serializer):
     id = serializers.IntegerField()
     name = serializers.CharField()
     current_amount = serializers.DecimalField(**_MONEY)
-    # Accounts that may pay for wishes.
     account_ids = serializers.ListField(child=serializers.IntegerField())
 
 
@@ -169,23 +170,15 @@ class WishlistMonthSerializer(serializers.Serializer):
     month = serializers.DateField()
     opening = serializers.DecimalField(**_MONEY)
     deposit = serializers.DecimalField(**_MONEY)
-    # Real money taken out of the fund (current month only; 0 when planned).
     withdrawn = serializers.DecimalField(**_MONEY)
-    # Unbought items due this month, by kind.
     need = serializers.DecimalField(**_MONEY)
     want = serializers.DecimalField(**_MONEY)
     outflow = serializers.DecimalField(**_MONEY)
     closing = serializers.DecimalField(**_MONEY)
-    # True for the current month (actuals), false for planned months.
     is_actual = serializers.BooleanField()
-    # Where the deposit comes from: "actual" (current month), "budget" (the
-    # plan in effect), "manual" (entered for the month) or "none" (0).
     deposit_source = serializers.ChoiceField(
         choices=["actual", "budget", "manual", "none"]
     )
-    # When the deposit was set: the budget plan's month or the manual entry's
-    # month. Differs from `month` when the amount is inherited; null for
-    # "actual" and "none".
     deposit_from_month = serializers.DateField(allow_null=True)
     planned_deposit = serializers.DecimalField(**_MONEY, allow_null=True)
 
@@ -198,9 +191,7 @@ class WishlistReportItemSerializer(serializers.Serializer):
     kind = serializers.CharField()
     note = serializers.CharField(allow_blank=True)
     is_bought = serializers.BooleanField()
-    # Unbought and dated before the current month — rolled into it.
     is_overdue = serializers.BooleanField()
-    # Σ linked payments; remaining = what is left of the estimate (0 once done).
     paid = serializers.DecimalField(**_MONEY)
     remaining = serializers.DecimalField(**_MONEY)
     payment_count = serializers.IntegerField()

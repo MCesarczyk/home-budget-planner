@@ -596,6 +596,14 @@ class PurposesHistoryReportTests(APITestCase):
         # Nothing in July; August spends from the trip account.
         tx(cls.trip, None, "2026-08-15", "120.00")
 
+        # A loan paid down from checking in June.
+        cls.loan = Account.objects.create(
+            name="Car loan", type="liability", opening_balance="-2000"
+        )
+        tx(cls.checking, cls.loan, "2026-06-10", "500.00")
+        # Paid off long ago and closed — omitted.
+        Account.objects.create(name="Old loan", type="liability", is_active=False)
+
     def setUp(self):
         self.client.force_authenticate(self.user)
 
@@ -625,6 +633,25 @@ class PurposesHistoryReportTests(APITestCase):
             ],
         )
 
+    def test_liabilities_are_their_own_series(self):
+        resp = self.client.get(
+            reverse("report-purposes-history"), {"date_to": "2026-07-31"}
+        )
+        liabilities = {
+            row["name"]: [Decimal(str(b)) for b in row["balances"]]
+            for row in resp.data["liabilities"]
+        }
+        self.assertEqual(
+            liabilities,
+            {
+                "Car loan": [
+                    Decimal("-2000.00"),
+                    Decimal("-1500.00"),
+                    Decimal("-1500.00"),
+                ]
+            },
+        )
+
     def test_range_start_is_seeded_with_earlier_history(self):
         months, series = self._get(date_from="2026-07-01", date_to="2026-08-31")
         self.assertEqual(months, ["2026-07", "2026-08"])
@@ -645,3 +672,10 @@ class PurposesHistoryReportTests(APITestCase):
         months, series = self._get()
         self.assertEqual(months, [])
         self.assertEqual(series, {"Emergency fund": [], "Vacation": []})
+        self.assertEqual(
+            [(row["name"], row["balances"]) for row in self._raw()["liabilities"]],
+            [("Car loan", [])],
+        )
+
+    def _raw(self):
+        return self.client.get(reverse("report-purposes-history")).data
