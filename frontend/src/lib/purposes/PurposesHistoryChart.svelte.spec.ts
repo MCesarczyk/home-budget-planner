@@ -26,16 +26,19 @@ const props = (overrides: Partial<PurposesHistoryReport> = {}) => ({
 	error: ''
 });
 
+const openSettings = () => page.getByRole('button', { name: 'Chart visibility' }).click();
+const toggle = (name: string) => page.getByRole('checkbox', { name });
+
 function lines(container: HTMLElement) {
 	return [...container.querySelectorAll<SVGPathElement>('[data-testid="series-line"]')];
 }
 
 describe('PurposesHistoryChart', () => {
-	it('draws a line per purpose and liability, grouped in the legend', async () => {
+	it('draws a line per purpose and liability with a compact legend', async () => {
 		const { container } = render(PurposesHistoryChart, props());
 		const legend = page.getByTestId('chart-legend');
-		await expect.element(legend).toHaveTextContent(/Purposes.*Emergency Fund.*Vacation/);
-		await expect.element(legend).toHaveTextContent(/Liabilities.*Car loan/);
+		await expect.element(legend).toHaveTextContent(/Emergency Fund.*Vacation.*Car loan/);
+		expect(page.getByRole('checkbox').elements()).toHaveLength(0);
 		await expect.element(page.getByText('Jan 26', { exact: true })).toBeInTheDocument();
 		expect(lines(container).map((l) => l.dataset.kind)).toEqual([
 			'purpose',
@@ -51,13 +54,26 @@ describe('PurposesHistoryChart', () => {
 		expect(loan.getAttribute('stroke-dasharray')).toBe('6 4');
 	});
 
-	it('hides and shows any series from the legend', async () => {
+	it('groups the visibility toggles in a settings modal', async () => {
+		render(PurposesHistoryChart, props());
+		await openSettings();
+		const dialog = page.getByRole('dialog', { name: 'Chart visibility' });
+		await expect.element(dialog).toHaveTextContent(/Purposes.*Emergency Fund.*Vacation/);
+		await expect.element(dialog).toHaveTextContent(/Liabilities.*Car loan/);
+		await page.getByRole('button', { name: 'Close dialog' }).click();
+		await expect.element(dialog).not.toBeInTheDocument();
+	});
+
+	it('hides and shows any series', async () => {
 		const { container } = render(PurposesHistoryChart, props());
-		const loan = page.getByRole('button', { name: 'Car loan' });
+		await openSettings();
+		const loan = toggle('Car loan');
+		await expect.element(loan).toBeChecked();
 		await loan.click();
-		await expect.element(loan).toHaveAttribute('aria-pressed', 'false');
+		await expect.element(loan).not.toBeChecked();
 		expect(lines(container).map((l) => l.dataset.kind)).toEqual(['purpose', 'purpose']);
-		await page.getByRole('button', { name: 'Vacation' }).click();
+		await expect.element(page.getByTestId('chart-legend')).not.toHaveTextContent('Car loan');
+		await toggle('Vacation').click();
 		expect(lines(container)).toHaveLength(1);
 		await loan.click();
 		expect(lines(container)).toHaveLength(2);
@@ -65,6 +81,7 @@ describe('PurposesHistoryChart', () => {
 
 	it('hides and shows everything at once', async () => {
 		const { container } = render(PurposesHistoryChart, props());
+		await openSettings();
 		const showAll = page.getByRole('button', { name: 'Show all' });
 		await expect.element(showAll).toBeDisabled();
 		await page.getByRole('button', { name: 'Hide all' }).click();
@@ -78,7 +95,8 @@ describe('PurposesHistoryChart', () => {
 		const { container } = render(PurposesHistoryChart, props());
 		const style = () => lines(container).map((l) => l.getAttribute('style'));
 		const [, vacation, loan] = style();
-		await page.getByRole('button', { name: 'Emergency Fund' }).click();
+		await openSettings();
+		await toggle('Emergency Fund').click();
 		expect(style()).toEqual([vacation, loan]);
 	});
 
@@ -90,7 +108,8 @@ describe('PurposesHistoryChart', () => {
 			balances: ['10.00', '20.00', '30.00']
 		}));
 		const { container } = render(PurposesHistoryChart, props({ purposes: many }));
-		await expect.element(page.getByRole('button', { name: 'P10' })).toBeInTheDocument();
+		await openSettings();
+		await expect.element(toggle('P10')).toBeInTheDocument();
 		const purposeLines = lines(container).filter((l) => l.dataset.kind === 'purpose');
 		expect(purposeLines).toHaveLength(10);
 		// The ninth repeats the first hue, told apart by its line pattern.

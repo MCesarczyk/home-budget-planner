@@ -81,8 +81,7 @@ describe('finances page', () => {
 		await expect.element(page.getByText('Jan 26', { exact: true })).toBeInTheDocument();
 		await expect.element(page.getByText('Emergency Fund')).toBeInTheDocument();
 		await expect.element(page.getByText('Purposes & liabilities over time')).toBeInTheDocument();
-		await expect.element(page.getByRole('button', { name: 'Vacation' })).toBeInTheDocument();
-		await expect.element(page.getByRole('button', { name: 'Car loan' })).toBeInTheDocument();
+		await expect.element(page.getByTestId('chart-legend')).toHaveTextContent(/Vacation.*Car loan/);
 		expect(fetchNetWorth).toHaveBeenCalled();
 		expect(fetchPurposes).toHaveBeenCalled();
 		expect(fetchCashflow).toHaveBeenCalled();

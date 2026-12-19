@@ -1,5 +1,7 @@
 <script lang="ts">
 	import type { PurposesHistoryReport } from './types';
+	import Modal from '$lib/components/Modal.svelte';
+	import GearIcon from '$lib/components/GearIcon.svelte';
 
 	let {
 		report,
@@ -96,6 +98,7 @@
 			.filter((g) => g.items.length > 0)
 	);
 
+	let settingsOpen = $state(false);
 	let hidden = $state<Record<string, boolean>>({});
 	let visible = $derived(series.filter((s) => !hidden[s.key]));
 	let allShown = $derived(visible.length === series.length);
@@ -159,25 +162,16 @@
 		<h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">
 			Purposes &amp; liabilities over time
 		</h2>
-		{#if series.length > 1 && months.length}
-			<div class="flex gap-1 text-xs">
-				<button
-					type="button"
-					disabled={allShown}
-					onclick={() => setAll(false)}
-					class="rounded px-2 py-0.5 text-slate-600 hover:bg-slate-100 disabled:text-slate-300 disabled:hover:bg-transparent dark:text-slate-300 dark:hover:bg-slate-800 dark:disabled:text-slate-600"
-				>
-					Show all
-				</button>
-				<button
-					type="button"
-					disabled={allHidden}
-					onclick={() => setAll(true)}
-					class="rounded px-2 py-0.5 text-slate-600 hover:bg-slate-100 disabled:text-slate-300 disabled:hover:bg-transparent dark:text-slate-300 dark:hover:bg-slate-800 dark:disabled:text-slate-600"
-				>
-					Hide all
-				</button>
-			</div>
+		{#if series.length > 0 && months.length}
+			<button
+				type="button"
+				aria-label="Chart visibility"
+				title="Choose what the chart shows"
+				onclick={() => (settingsOpen = true)}
+				class="rounded-md p-1.5 text-slate-600 transition-colors hover:bg-slate-200/70 focus:ring-2 focus:ring-slate-400 focus:outline-none dark:text-slate-300 dark:hover:bg-slate-800"
+			>
+				<GearIcon />
+			</button>
 		{/if}
 	</div>
 
@@ -189,32 +183,20 @@
 		<p class="p-8 text-center text-sm text-slate-500 dark:text-slate-400">No history yet.</p>
 	{:else}
 		<div class="relative px-2 py-3">
-			<div class="mb-2 space-y-1 px-2 text-xs" data-testid="chart-legend">
-				{#each groups as group (group.kind)}
-					<div class="flex flex-wrap items-center gap-x-1 gap-y-1">
-						<span class="mr-1 font-medium text-slate-500 dark:text-slate-400">{group.label}</span>
-						{#each group.items as s (s.key)}
-							<button
-								type="button"
-								aria-pressed={!hidden[s.key]}
-								onclick={() => (hidden[s.key] = !hidden[s.key])}
-								title={hidden[s.key] ? `Show ${s.name}` : `Hide ${s.name}`}
-								class="flex items-center gap-1.5 rounded-full px-2 py-0.5 ring-1 transition-colors {hidden[
-									s.key
-								]
-									? 'text-slate-400 ring-slate-200 dark:text-slate-500 dark:ring-slate-700'
-									: 'text-slate-700 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-600 dark:hover:bg-slate-800'}"
-							>
-								<span class={hidden[s.key] ? 'opacity-30' : ''}>{@render swatch(s)}</span>{s.name}
-							</button>
-						{/each}
-					</div>
-				{/each}
-			</div>
+			{#if visible.length}
+				<div
+					class="mb-1 flex flex-wrap items-center justify-end gap-x-3 gap-y-0.5 px-2 text-xs text-slate-600 dark:text-slate-300"
+					data-testid="chart-legend"
+				>
+					{#each visible as s (s.key)}
+						<span class="flex items-center gap-1.5">{@render swatch(s)}{s.name}</span>
+					{/each}
+				</div>
+			{/if}
 
 			{#if allHidden}
 				<p class="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
-					Everything is hidden — pick a series above.
+					Everything is hidden — choose what to show in the chart settings.
 				</p>
 			{:else}
 				<svg
@@ -332,7 +314,7 @@
 				{#if hovered !== null && tipRows.length}
 					<div
 						role="tooltip"
-						class="pointer-events-none absolute top-16 z-10 min-w-40 rounded-md bg-white px-3 py-2 text-xs shadow-lg ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700"
+						class="pointer-events-none absolute top-8 z-10 min-w-40 rounded-md bg-white px-3 py-2 text-xs shadow-lg ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700"
 						style="left: {(cx(hovered) / W) * 100}%; transform: translateX({hovered <
 						months.length / 2
 							? '8px'
@@ -353,3 +335,49 @@
 		</div>
 	{/if}
 </div>
+
+<Modal open={settingsOpen} title="Chart visibility" onclose={() => (settingsOpen = false)}>
+	<div class="space-y-4">
+		<div class="flex gap-2">
+			<button
+				type="button"
+				disabled={allShown}
+				onclick={() => setAll(false)}
+				class="rounded-md px-3 py-1.5 text-sm font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+			>
+				Show all
+			</button>
+			<button
+				type="button"
+				disabled={allHidden}
+				onclick={() => setAll(true)}
+				class="rounded-md px-3 py-1.5 text-sm font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+			>
+				Hide all
+			</button>
+		</div>
+		{#each groups as group (group.kind)}
+			<fieldset>
+				<legend class="mb-1 text-sm font-medium text-slate-700 dark:text-slate-300">
+					{group.label}
+				</legend>
+				<div class="space-y-1">
+					{#each group.items as s (s.key)}
+						<label
+							class="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-sm text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
+						>
+							<input
+								type="checkbox"
+								checked={!hidden[s.key]}
+								onchange={() => (hidden[s.key] = !hidden[s.key])}
+								class="rounded border-slate-300 dark:border-slate-600 dark:bg-slate-800"
+							/>
+							{@render swatch(s)}
+							<span>{s.name}</span>
+						</label>
+					{/each}
+				</div>
+			</fieldset>
+		{/each}
+	</div>
+</Modal>
