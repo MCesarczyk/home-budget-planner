@@ -7,19 +7,20 @@ import * as netWorthApi from '$lib/net-worth/api';
 import * as purposesApi from '$lib/purposes/api';
 import * as cashflowApi from '$lib/cashflow/api';
 import type { NetWorthReport } from '$lib/net-worth/types';
-import type { PurposesReport } from '$lib/purposes/types';
+import type { PurposesHistoryReport, PurposesReport } from '$lib/purposes/types';
 import type { CashflowReport } from '$lib/cashflow/types';
 import Page from './+page.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
 vi.mock('$lib/net-worth/api', () => ({ fetchNetWorth: vi.fn() }));
-vi.mock('$lib/purposes/api', () => ({ fetchPurposes: vi.fn() }));
+vi.mock('$lib/purposes/api', () => ({ fetchPurposes: vi.fn(), fetchPurposesHistory: vi.fn() }));
 vi.mock('$lib/cashflow/api', () => ({ fetchCashflow: vi.fn() }));
 
 const fetchNetWorth = vi.mocked(netWorthApi.fetchNetWorth);
 const fetchPurposes = vi.mocked(purposesApi.fetchPurposes);
 const fetchCashflow = vi.mocked(cashflowApi.fetchCashflow);
+const fetchPurposesHistory = vi.mocked(purposesApi.fetchPurposesHistory);
 
 const netWorth: NetWorthReport = {
 	assets: [{ id: 1, name: 'Checking', type: 'checking', balance: '100.00' }],
@@ -42,6 +43,14 @@ const purposes: PurposesReport = {
 	]
 };
 
+const history: PurposesHistoryReport = {
+	date_from: null,
+	date_to: null,
+	months: ['2025-12'],
+	purposes: [{ id: 4, name: 'Vacation', target_amount: null, balances: ['800.00'] }],
+	liabilities: [{ id: 9, name: 'Car loan', balances: ['-1500.00'] }]
+};
+
 const cashflow: CashflowReport = {
 	date_from: null,
 	date_to: null,
@@ -54,6 +63,7 @@ beforeEach(() => {
 	fetchNetWorth.mockResolvedValue(netWorth);
 	fetchPurposes.mockResolvedValue(purposes);
 	fetchCashflow.mockResolvedValue(cashflow);
+	fetchPurposesHistory.mockResolvedValue(history);
 	auth.user = { id: 1, username: 'ada', email: 'a@b.c', is_staff: false };
 	auth.loading = false;
 });
@@ -70,19 +80,24 @@ describe('finances page', () => {
 		await expect.element(page.getByText('Cash flow')).toBeInTheDocument();
 		await expect.element(page.getByText('Jan 26', { exact: true })).toBeInTheDocument();
 		await expect.element(page.getByText('Emergency Fund')).toBeInTheDocument();
+		await expect.element(page.getByText('Purposes & liabilities over time')).toBeInTheDocument();
+		await expect.element(page.getByTestId('chart-legend')).toHaveTextContent(/Vacation.*Car loan/);
 		expect(fetchNetWorth).toHaveBeenCalled();
 		expect(fetchPurposes).toHaveBeenCalled();
 		expect(fetchCashflow).toHaveBeenCalled();
+		expect(fetchPurposesHistory).toHaveBeenCalled();
 	});
 
 	it('surfaces each section error independently', async () => {
 		fetchNetWorth.mockRejectedValue(new ApiError(500, 'Net worth failed.'));
 		fetchPurposes.mockRejectedValue(new ApiError(500, 'Purposes failed.'));
 		fetchCashflow.mockRejectedValue(new ApiError(500, 'Cash flow failed.'));
+		fetchPurposesHistory.mockRejectedValue(new ApiError(500, 'History failed.'));
 		render(Page);
 
 		await expect.element(page.getByText('Net worth failed.')).toBeInTheDocument();
 		await expect.element(page.getByText('Purposes failed.')).toBeInTheDocument();
 		await expect.element(page.getByText('Cash flow failed.')).toBeInTheDocument();
+		await expect.element(page.getByText('History failed.')).toBeInTheDocument();
 	});
 });

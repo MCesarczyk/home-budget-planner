@@ -1,5 +1,5 @@
 import { apiJson } from '../api/client';
-import type { Purpose, PurposeInput, PurposesReport } from './types';
+import type { Purpose, PurposeInput, PurposesHistoryReport, PurposesReport } from './types';
 
 interface Page<T> {
 	next: string | null;
@@ -18,12 +18,14 @@ async function fetchAll<T>(path: string): Promise<T[]> {
 	return results;
 }
 
-// The aggregated progress report (earmarked totals vs targets).
 export function fetchPurposes(): Promise<PurposesReport> {
 	return apiJson<PurposesReport>('/reports/purposes/');
 }
 
-// CRUD against the purposes resource.
+export function fetchPurposesHistory(): Promise<PurposesHistoryReport> {
+	return apiJson<PurposesHistoryReport>('/reports/purposes/history/');
+}
+
 export function fetchPurposeList(): Promise<Purpose[]> {
 	return fetchAll<Purpose>('/purposes/');
 }

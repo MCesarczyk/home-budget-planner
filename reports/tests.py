@@ -551,3 +551,131 @@ class WishlistReportTests(APITestCase):
         # An explicit 0 is "manual", not "none".
         self.assertEqual(rows["2027-02-01"]["deposit"], "0.00")
         self.assertEqual(rows["2027-02-01"]["deposit_source"], "manual")
+
+
+class PurposesHistoryReportTests(APITestCase):
+    """Month-end balance of each purpose: opening balances and earlier
+    transactions seed the first month, every month in range is present (gaps
+    carry the balance forward), and transfers within a purpose cancel out."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user(username="t", password="pw")
+        cls.checking = Account.objects.create(name="Checking", type="checking")
+        cls.fund = Purpose.objects.create(name="Emergency fund", target_amount="5000")
+        cls.vacation = Purpose.objects.create(name="Vacation")
+        Purpose.objects.create(name="Unused")  # no accounts — omitted
+        cls.deposit = Account.objects.create(
+            name="Deposit", type="savings", purpose=cls.fund, opening_balance="100"
+        )
+        cls.broker = Account.objects.create(
+            name="Broker", type="investment", purpose=cls.fund
+        )
+        cls.trip = Account.objects.create(
+            name="Trip", type="savings", purpose=cls.vacation
+        )
+
+        travel = Subcategory.objects.create(
+            category=Category.objects.create(name="Travel", kind=Category.Kind.EXPENSE),
+            name="Flights",
+        )
+
+        def tx(src, dst, day, amount):
+            Transaction.objects.create(
+                source_account=src,
+                destination_account=dst,
+                subcategory=None if dst else travel,
+                tx_date=day,
+                amount=amount,
+            )
+
+        tx(cls.checking, cls.deposit, "2026-05-10", "1000.00")
+        tx(cls.checking, cls.trip, "2026-05-20", "300.00")
+        # Within the fund: its total does not change.
+        tx(cls.deposit, cls.broker, "2026-06-03", "400.00")
+        # Nothing in July; August spends from the trip account.
+        tx(cls.trip, None, "2026-08-15", "120.00")
+
+        # A loan paid down from checking in June.
+        cls.loan = Account.objects.create(
+            name="Car loan", type="liability", opening_balance="-2000"
+        )
+        tx(cls.checking, cls.loan, "2026-06-10", "500.00")
+        # Paid off long ago and closed — omitted.
+        Account.objects.create(name="Old loan", type="liability", is_active=False)
+
+    def setUp(self):
+        self.client.force_authenticate(self.user)
+
+    def _get(self, **params):
+        resp = self.client.get(reverse("report-purposes-history"), params)
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        series = {
+            p["name"]: [Decimal(str(b)) for b in p["balances"]]
+            for p in resp.data["purposes"]
+        }
+        return resp.data["months"], series
+
+    def test_month_end_balances_without_gaps(self):
+        months, series = self._get(date_to="2026-08-31")
+        self.assertEqual(months, ["2026-05", "2026-06", "2026-07", "2026-08"])
+        self.assertEqual(set(series), {"Emergency fund", "Vacation"})
+        self.assertEqual(
+            series["Emergency fund"], [Decimal("1100.00")] * 4
+        )  # opening 100 + 1000; the internal transfer nets out
+        self.assertEqual(
+            series["Vacation"],
+            [
+                Decimal("300.00"),
+                Decimal("300.00"),
+                Decimal("300.00"),
+                Decimal("180.00"),
+            ],
+        )
+
+    def test_liabilities_are_their_own_series(self):
+        resp = self.client.get(
+            reverse("report-purposes-history"), {"date_to": "2026-07-31"}
+        )
+        liabilities = {
+            row["name"]: [Decimal(str(b)) for b in row["balances"]]
+            for row in resp.data["liabilities"]
+        }
+        self.assertEqual(
+            liabilities,
+            {
+                "Car loan": [
+                    Decimal("-2000.00"),
+                    Decimal("-1500.00"),
+                    Decimal("-1500.00"),
+                ]
+            },
+        )
+
+    def test_range_start_is_seeded_with_earlier_history(self):
+        months, series = self._get(date_from="2026-07-01", date_to="2026-08-31")
+        self.assertEqual(months, ["2026-07", "2026-08"])
+        self.assertEqual(series["Vacation"], [Decimal("300.00"), Decimal("180.00")])
+        self.assertEqual(series["Emergency fund"], [Decimal("1100.00")] * 2)
+
+    def test_defaults_run_through_the_current_month(self):
+        with mock.patch(
+            "reports.views.timezone.localdate", return_value=date(2026, 9, 12)
+        ):
+            months, series = self._get()
+        self.assertEqual(months[0], "2026-05")
+        self.assertEqual(months[-1], "2026-09")
+        self.assertEqual(series["Vacation"][-1], Decimal("180.00"))
+
+    def test_empty_without_transactions(self):
+        Transaction.objects.all().delete()
+        months, series = self._get()
+        self.assertEqual(months, [])
+        self.assertEqual(series, {"Emergency fund": [], "Vacation": []})
+        self.assertEqual(
+            [(row["name"], row["balances"]) for row in self._raw()["liabilities"]],
+            [("Car loan", [])],
+        )
+
+    def _raw(self):
+        return self.client.get(reverse("report-purposes-history")).data

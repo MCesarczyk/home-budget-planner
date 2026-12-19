@@ -12,8 +12,7 @@
 		fetchWishlistSettings,
 		setWishlistDeposit,
 		setWishlistDepositSubcategory,
-		setWishlistPurpose,
-		updateWishlistItem
+		setWishlistPurpose
 	} from '$lib/wishlist/api';
 	import type {
 		WishlistItem,
@@ -28,6 +27,8 @@
 	import WishlistItems from '$lib/wishlist/WishlistItems.svelte';
 	import WishlistItemModal from '$lib/wishlist/WishlistItemModal.svelte';
 	import TransactionModal from '$lib/transactions/TransactionModal.svelte';
+	import Modal from '$lib/components/Modal.svelte';
+	import GearIcon from '$lib/components/GearIcon.svelte';
 	import type { WishPaymentPreset } from '$lib/wishlist/types';
 
 	let report = $state<WishlistReport | null>(null);
@@ -46,6 +47,8 @@
 			.map((c) => ({ category: c, subs: subcategories.filter((s) => s.category === c.id) }))
 			.filter((g) => g.subs.length > 0)
 	);
+
+	let settingsOpen = $state(false);
 
 	let modalOpen = $state(false);
 	let editingItem = $state<WishlistItem | null>(null);
@@ -129,16 +132,6 @@
 		}
 	}
 
-	async function toggleBought(item: WishlistReportItem) {
-		actionError = '';
-		try {
-			await updateWishlistItem(item.id, { is_bought: !item.is_bought });
-			await loadReport();
-		} catch (err) {
-			actionError = err instanceof ApiError ? err.message : 'Failed to update the item.';
-		}
-	}
-
 	function openNew() {
 		editingItem = null;
 		modalOpen = true;
@@ -169,33 +162,15 @@
 		<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
 			<h1 class="text-lg font-semibold text-slate-900 dark:text-slate-100">Wishlist</h1>
 			<div class="flex flex-wrap items-center gap-2">
-				<select
-					aria-label="Funding purpose"
-					value={report?.purpose?.id ?? ''}
-					onchange={onPurposeChange}
-					class="rounded-md border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+				<button
+					type="button"
+					aria-label="Wishlist settings"
+					title="Wishlist settings"
+					onclick={() => (settingsOpen = true)}
+					class="rounded-md p-1.5 text-slate-600 transition-colors hover:bg-slate-200/70 focus:ring-2 focus:ring-slate-400 focus:outline-none dark:text-slate-300 dark:hover:bg-slate-800"
 				>
-					<option value="">— no funding purpose —</option>
-					{#each purposes as purpose (purpose.id)}
-						<option value={purpose.id}>{purpose.name}</option>
-					{/each}
-				</select>
-				<select
-					aria-label="Deposit budget line"
-					title="The budget line whose planned amount is each month's deposit"
-					value={settings?.deposit_subcategory?.id ?? ''}
-					onchange={onDepositLineChange}
-					class="rounded-md border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-				>
-					<option value="">— no budget line —</option>
-					{#each depositLineGroups as group (group.category.id)}
-						<optgroup label={group.category.name}>
-							{#each group.subs as sub (sub.id)}
-								<option value={sub.id}>{sub.name}</option>
-							{/each}
-						</optgroup>
-					{/each}
-				</select>
+					<GearIcon />
+				</button>
 				<button
 					type="button"
 					onclick={openNew}
@@ -206,7 +181,7 @@
 			</div>
 		</div>
 
-		{#if actionError}
+		{#if actionError && !settingsOpen}
 			<div
 				role="alert"
 				class="mb-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 ring-1 ring-red-200 dark:bg-red-950/50 dark:text-red-300 dark:ring-red-900"
@@ -241,7 +216,6 @@
 				{loading}
 				{error}
 				onedit={openEdit}
-				ontogglebought={toggleBought}
 				onpay={canPay ? openPay : undefined}
 			/>
 		</div>
@@ -253,6 +227,54 @@
 		onclose={() => (modalOpen = false)}
 		onsaved={loadReport}
 	/>
+
+	<Modal open={settingsOpen} title="Wishlist settings" onclose={() => (settingsOpen = false)}>
+		<div class="space-y-4">
+			<label class="block">
+				<span class="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300"
+					>Funding purpose</span
+				>
+				<select
+					value={report?.purpose?.id ?? ''}
+					onchange={onPurposeChange}
+					class="w-full rounded-md border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+				>
+					<option value="">— no funding purpose —</option>
+					{#each purposes as purpose (purpose.id)}
+						<option value={purpose.id}>{purpose.name}</option>
+					{/each}
+				</select>
+				<span class="mt-1 block text-xs text-slate-500 dark:text-slate-400"
+					>The purpose whose accounts fund the wishlist.</span
+				>
+			</label>
+			<label class="block">
+				<span class="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300"
+					>Deposit budget line</span
+				>
+				<select
+					value={settings?.deposit_subcategory?.id ?? ''}
+					onchange={onDepositLineChange}
+					class="w-full rounded-md border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+				>
+					<option value="">— no budget line —</option>
+					{#each depositLineGroups as group (group.category.id)}
+						<optgroup label={group.category.name}>
+							{#each group.subs as sub (sub.id)}
+								<option value={sub.id}>{sub.name}</option>
+							{/each}
+						</optgroup>
+					{/each}
+				</select>
+				<span class="mt-1 block text-xs text-slate-500 dark:text-slate-400"
+					>The budget line whose planned amount is each month's deposit.</span
+				>
+			</label>
+			{#if actionError}
+				<p role="alert" class="text-sm text-red-700 dark:text-red-300">{actionError}</p>
+			{/if}
+		</div>
+	</Modal>
 
 	<TransactionModal
 		open={payOpen}

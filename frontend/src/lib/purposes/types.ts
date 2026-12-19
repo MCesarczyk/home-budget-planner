@@ -31,3 +31,24 @@ export interface PurposeInput {
 	target_amount: string | null;
 	is_off_budget: boolean;
 }
+
+export interface PurposeHistory {
+	id: number;
+	name: string;
+	target_amount: string | null;
+	balances: string[];
+}
+
+export interface PurposesHistoryReport {
+	date_from: string | null;
+	date_to: string | null;
+	months: string[];
+	purposes: PurposeHistory[];
+	liabilities: LiabilityHistory[];
+}
+
+export interface LiabilityHistory {
+	id: number; // the liability account
+	name: string;
+	balances: string[];
+}

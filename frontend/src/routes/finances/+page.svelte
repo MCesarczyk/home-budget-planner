@@ -6,8 +6,9 @@
 	import { fetchNetWorth } from '$lib/net-worth/api';
 	import type { NetWorthReport } from '$lib/net-worth/types';
 	import NetWorthSummary from '$lib/net-worth/NetWorthSummary.svelte';
-	import { fetchPurposes } from '$lib/purposes/api';
-	import type { PurposesReport } from '$lib/purposes/types';
+	import { fetchPurposes, fetchPurposesHistory } from '$lib/purposes/api';
+	import type { PurposesHistoryReport, PurposesReport } from '$lib/purposes/types';
+	import PurposesHistoryChart from '$lib/purposes/PurposesHistoryChart.svelte';
 	import PurposesSummary from '$lib/purposes/PurposesSummary.svelte';
 	import { fetchCashflow } from '$lib/cashflow/api';
 	import type { CashflowReport } from '$lib/cashflow/types';
@@ -20,6 +21,10 @@
 	let purposes = $state<PurposesReport | null>(null);
 	let pLoading = $state(true);
 	let pError = $state('');
+
+	let history = $state<PurposesHistoryReport | null>(null);
+	let phLoading = $state(true);
+	let phError = $state('');
 
 	let cashflow = $state<CashflowReport | null>(null);
 	let cfLoading = $state(true);
@@ -43,6 +48,7 @@
 		loadNetWorth();
 		loadPurposes();
 		loadCashflow();
+		loadHistory();
 	});
 
 	async function loadNetWorth() {
@@ -69,6 +75,18 @@
 		}
 	}
 
+	async function loadHistory() {
+		phLoading = true;
+		phError = '';
+		try {
+			history = await fetchPurposesHistory();
+		} catch (e) {
+			phError = e instanceof ApiError ? e.message : 'Failed to load purpose history.';
+		} finally {
+			phLoading = false;
+		}
+	}
+
 	async function loadCashflow() {
 		cfLoading = true;
 		cfError = '';
@@ -90,6 +108,7 @@
 			<NetWorthSummary report={netWorth} loading={nwLoading} error={nwError} {purposeByAccount} />
 			<div class="space-y-4">
 				<CashflowChart report={cashflow} loading={cfLoading} error={cfError} />
+				<PurposesHistoryChart report={history} loading={phLoading} error={phError} />
 				<PurposesSummary report={purposes} loading={pLoading} error={pError} />
 			</div>
 		</div>
