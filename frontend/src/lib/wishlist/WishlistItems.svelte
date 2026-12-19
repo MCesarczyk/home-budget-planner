@@ -8,14 +8,12 @@
 		loading,
 		error,
 		onedit,
-		ontogglebought,
 		onpay
 	}: {
 		report: WishlistReport | null;
 		loading: boolean;
 		error: string;
 		onedit: (item: WishlistReportItem) => void;
-		ontogglebought: (item: WishlistReportItem) => void;
 		onpay?: (item: WishlistReportItem) => void;
 	} = $props();
 
@@ -85,12 +83,6 @@
 					{@const over = overBy(item)}
 					<li>
 						<div class="flex items-center gap-3 px-4 py-2 text-sm">
-							<input
-								type="checkbox"
-								checked={item.is_bought}
-								onchange={() => ontogglebought(item)}
-								aria-label="Bought: {item.name}"
-							/>
 							<button
 								type="button"
 								onclick={() => onedit(item)}

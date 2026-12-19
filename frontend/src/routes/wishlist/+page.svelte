@@ -12,8 +12,7 @@
 		fetchWishlistSettings,
 		setWishlistDeposit,
 		setWishlistDepositSubcategory,
-		setWishlistPurpose,
-		updateWishlistItem
+		setWishlistPurpose
 	} from '$lib/wishlist/api';
 	import type {
 		WishlistItem,
@@ -133,16 +132,6 @@
 		}
 	}
 
-	async function toggleBought(item: WishlistReportItem) {
-		actionError = '';
-		try {
-			await updateWishlistItem(item.id, { is_bought: !item.is_bought });
-			await loadReport();
-		} catch (err) {
-			actionError = err instanceof ApiError ? err.message : 'Failed to update the item.';
-		}
-	}
-
 	function openNew() {
 		editingItem = null;
 		modalOpen = true;
@@ -227,7 +216,6 @@
 				{loading}
 				{error}
 				onedit={openEdit}
-				ontogglebought={toggleBought}
 				onpay={canPay ? openPay : undefined}
 			/>
 		</div>

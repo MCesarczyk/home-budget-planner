@@ -162,13 +162,6 @@ describe('wishlist page', () => {
 		await vi.waitFor(() => expect(clearWishlistDeposit).toHaveBeenCalledWith('2027-01'));
 	});
 
-	it('toggles bought and reloads', async () => {
-		render(Page);
-		await page.getByRole('checkbox', { name: 'Bought: Orthodontist' }).click();
-		await vi.waitFor(() => expect(updateWishlistItem).toHaveBeenCalledWith(1, { is_bought: true }));
-		await vi.waitFor(() => expect(fetchWishlistReport).toHaveBeenCalledTimes(2));
-	});
-
 	it('surfaces a load error', async () => {
 		fetchWishlistReport.mockRejectedValue(new ApiError(500, 'Report failed.'));
 		render(Page);

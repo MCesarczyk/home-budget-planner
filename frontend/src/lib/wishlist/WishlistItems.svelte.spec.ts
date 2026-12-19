@@ -10,7 +10,6 @@ function props(overrides = {}) {
 		loading: false,
 		error: '',
 		onedit: vi.fn(),
-		ontogglebought: vi.fn(),
 		...overrides
 	};
 }
@@ -33,13 +32,11 @@ describe('WishlistItems', () => {
 		expect(page.getByRole('heading', { name: 'Aug 2026' }).elements()).toHaveLength(0);
 	});
 
-	it('marks bought items and toggles them', async () => {
-		const p = props();
-		render(WishlistItems, p);
-		const box = page.getByRole('checkbox', { name: 'Bought: Espresso machine' });
-		await expect.element(box).toBeChecked();
-		await page.getByRole('checkbox', { name: 'Bought: Orthodontist' }).click();
-		expect(p.ontogglebought).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }));
+	it('strikes through bought items without a bought checkbox', async () => {
+		render(WishlistItems, props());
+		await expect.element(page.getByText('Espresso machine')).toHaveClass(/line-through/);
+		await expect.element(page.getByText('Orthodontist')).not.toHaveClass(/line-through/);
+		expect(page.getByRole('checkbox').elements()).toHaveLength(0);
 	});
 
 	it('opens an item for editing', async () => {
